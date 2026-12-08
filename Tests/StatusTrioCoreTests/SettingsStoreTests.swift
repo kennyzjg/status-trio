@@ -711,6 +711,18 @@ final class SettingsStoreTests: XCTestCase {
         XCTAssertEqual(store.batteryIconOptions.fullThreshold, 80)
     }
 
+    func testChargeToFullCancelIsOptInAndPersists() {
+        let suite = makeSuite()
+        defer { clear(suite) }
+        let store = SettingsStore(defaults: suite.defaults)
+        XCTAssertFalse(store.enablesChargeToFullCancel)
+
+        store.enablesChargeToFullCancel = true
+
+        let reopened = SettingsStore(defaults: suite.defaults)
+        XCTAssertTrue(reopened.enablesChargeToFullCancel)
+    }
+
     func testChargeToFullRestoreLimitDefaultsToTheSystemLimit() {
         let store = SettingsStore(
             defaults: makeSuite().defaults,
@@ -1527,6 +1539,19 @@ final class SettingsStoreTests: XCTestCase {
         XCTAssertFalse(store.popupVolumeNaturalScrolling)
     }
 
+    func testPopupPanelScrollWheelSliderAdjustmentDefaultsOnAndPersists() {
+        let suite = makeSuite()
+        defer { clear(suite) }
+
+        let first = SettingsStore(defaults: suite.defaults)
+        XCTAssertTrue(first.popupPanelScrollWheelAdjustsSliders)
+
+        first.popupPanelScrollWheelAdjustsSliders = false
+
+        let second = SettingsStore(defaults: suite.defaults)
+        XCTAssertFalse(second.popupPanelScrollWheelAdjustsSliders)
+    }
+
     func testPopupPanelScrollChoicePersistsAcrossStoreInstances() {
         let suite = makeSuite()
         defer { clear(suite) }
@@ -2276,6 +2301,19 @@ final class SettingsStoreTests: XCTestCase {
         }
 
         XCTAssertEqual(persisted, 1.05)
+    }
+
+    func testLidCloseDisplaySleepDefaultsOnAndPersists() {
+        let suite = makeSuite()
+        defer { clear(suite) }
+
+        let first = SettingsStore(defaults: suite.defaults)
+        XCTAssertTrue(first.turnsOffBuiltinDisplayOnLidClose)
+
+        first.turnsOffBuiltinDisplayOnLidClose = false
+
+        let second = SettingsStore(defaults: suite.defaults)
+        XCTAssertFalse(second.turnsOffBuiltinDisplayOnLidClose)
     }
 
     private func makeSuite() -> (defaults: UserDefaults, name: String) {

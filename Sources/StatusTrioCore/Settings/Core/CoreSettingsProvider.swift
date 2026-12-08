@@ -13,7 +13,8 @@ final class CoreSettingsProvider: SettingsStateProvider {
 
     /// Ids this provider can read and write. Kept in one place so a
     /// regression test can assert every writable core descriptor is handled.
-    static let handledPreferenceIDs: Set<String> = [
+    static let handledPreferenceIDs: Set<String> = {
+        var ids: Set<String> = [
         "audio.input.maxVisibleDevices",
         "audio.input.showAllDevices",
         "audio.output.maxVisibleDevices",
@@ -30,6 +31,7 @@ final class CoreSettingsProvider: SettingsStateProvider {
         "battery.bluetoothPowerControl.enabled",
         "battery.bottomIndicatorStyle",
         "battery.chargeToFullButton.enabled",
+        "battery.chargeToFullCancel.enabled",
         "battery.chargeToFullRestoreLimit",
         "battery.charging.boltHeartbeat",
         "battery.charging.dockEffect",
@@ -37,12 +39,15 @@ final class CoreSettingsProvider: SettingsStateProvider {
         "battery.confirmWiFiPowerOff",
         "battery.highEnergyApps.enabled",
         "battery.highEnergyApps.refreshIntervalSeconds",
+        "battery.legacyChargeLimit.panelButton",
+        "battery.legacyChargeLimit.sleepPolicy",
         "battery.marker.charging",
         "battery.marker.connected",
         "battery.marker.noBattery",
         "battery.marker.onBattery",
         "battery.powerFlow.enabled",
         "battery.powerInfoBar.enabled",
+        "battery.powerModeButtons.enabled",
         "battery.refreshInterval.onBattery",
         "battery.refreshInterval.onPower",
         "battery.simulateNoBattery",
@@ -65,6 +70,7 @@ final class CoreSettingsProvider: SettingsStateProvider {
         "bluetooth.maxVisibleDevices",
         "brightness.betterDisplay.combined",
         "brightness.sliderMatchesBrightnessThickness",
+        "general.appearance",
         "general.iconSize",
         "general.menuBarRightClickAction",
         "hardware.history.backgroundEnabled",
@@ -73,19 +79,42 @@ final class CoreSettingsProvider: SettingsStateProvider {
         "hardware.network.downloadCapMbps",
         "hardware.network.uploadCapMbps",
         "hardware.refresh.cpuUsage",
+        "hardware.refresh.cpuFrequency",
         "hardware.refresh.disk",
+        "hardware.refresh.diskCapacity",
         "hardware.refresh.gpuUsage",
         "hardware.refresh.memory",
         "hardware.refresh.network",
         "hardware.refresh.temperature",
+        "hardware.refresh.ui",
+        "hardware.refresh.cpuUsage.foreground",
+        "hardware.refresh.cpuUsage.background",
+        "hardware.refresh.cpuFrequency.foreground",
+        "hardware.refresh.cpuFrequency.background",
+        "hardware.refresh.gpuUsage.foreground",
+        "hardware.refresh.gpuUsage.background",
+        "hardware.refresh.memory.foreground",
+        "hardware.refresh.memory.background",
+        "hardware.refresh.network.foreground",
+        "hardware.refresh.network.background",
+        "hardware.refresh.diskThroughput.foreground",
+        "hardware.refresh.diskThroughput.background",
+        "hardware.refresh.diskCapacity.foreground",
+        "hardware.refresh.diskCapacity.background",
+        "hardware.refresh.temperature.foreground",
+        "hardware.refresh.temperature.background",
+        "hardware.refresh.fan.foreground",
+        "hardware.refresh.fan.background",
         "hardware.ring.memoryDisplayMode",
         "hardware.ring.ssdDisplayMode",
         "hardware.rings.enabled",
         "hardware.ssd.externalVolumePaths",
         "hardware.ssd.includeExternalInPercent",
+        "hardware.speedUnitStyle",
         "hardware.summary.enabled",
         "hardware.summaryMetrics",
         "hardware.temperature.enabled",
+        "hardware.temperatureUnitStyle",
         "hardware.topApps.enabled",
         "hardware.topApps.refreshSeconds",
         "icon.airPods.ringUsesDualRing",
@@ -117,6 +146,7 @@ final class CoreSettingsProvider: SettingsStateProvider {
         "keepAwake.autoDisableOnLowBattery",
         "keepAwake.displayControl",
         "keepAwake.lidControl",
+        "keepAwake.turnOffBuiltinDisplayOnLidClose",
         "network.chart.fixedScale",
         "network.prioritizeErrors",
         "network.showLocalIPAddress",
@@ -127,12 +157,19 @@ final class CoreSettingsProvider: SettingsStateProvider {
         "panel.appearance.boldText.mediumWeight",
         "panel.appearance.boldText.titleWeight",
         "panel.behavior.detailsAlongside",
+        "panel.behavior.openAnimation",
         "panel.behavior.keepOpenWhenOpeningSettings",
+        "panel.behavior.scrollWheelAdjustsSliders",
         "panel.behavior.scrollWheelStepPercent",
         "panel.behavior.showOnHover",
         "panel.modules.enabled",
-        "panel.modules.hardwareMonitor"
-    ]
+        "panel.modules.hardwareMonitor",
+        "quickActions.columns",
+        "quickActions.tileHeight"
+        ]
+        ids.formUnion(CollectionSemanticAdapter.allPreferenceIDs)
+        return ids
+    }()
 
 
     init(store: SettingsStore) {
@@ -142,13 +179,22 @@ final class CoreSettingsProvider: SettingsStateProvider {
     // MARK: - Read
 
     func value(for id: String) -> SettingsTransferValue? {
+        if let (jobID, key) = CollectionSemanticAdapter.parse(id) {
+            return CollectionCadenceStore(settings: store)
+                .value(for: jobID, key: key)
+                .map { .number(Double($0)) }
+        }
         switch id {
         case "general.menuBarRightClickAction":
             return .string(store.menuBarRightClickAction.rawValue)
         case "general.iconSize":
             return .number(store.iconSize)
+        case "general.appearance":
+            return .string(store.statusTrioAppearance.rawValue)
         case "panel.appearance.backgroundStyle":
             return .string(store.panelBackgroundStyle.rawValue)
+        case "panel.behavior.openAnimation":
+            return .string(store.panelOpenAnimation.rawValue)
         case "panel.appearance.boldText":
             return .bool(store.statusPanelBoldTextEnabled)
         case "panel.appearance.boldText.titleWeight":
@@ -190,6 +236,48 @@ final class CoreSettingsProvider: SettingsStateProvider {
             return .bool(store.hardwareBackgroundHistoryEnabled)
         case "hardware.refresh.cpuUsage":
             return .number(Double(store.hardwareCPUUsageRefreshSeconds))
+        case "hardware.refresh.cpuFrequency":
+            return .number(Double(store.hardwareCPUFrequencyRefreshSeconds))
+        case "hardware.refresh.diskCapacity":
+            return .number(Double(store.hardwareDiskCapacityRefreshSeconds))
+        case "hardware.refresh.ui":
+            return .number(Double(store.hardwareUIRefreshIntervalSeconds))
+        case "hardware.refresh.cpuUsage.foreground":
+            return .number(Double(store.hardwareCPUUsageForegroundRefreshSeconds))
+        case "hardware.refresh.cpuUsage.background":
+            return .number(Double(store.hardwareCPUUsageBackgroundRefreshSeconds))
+        case "hardware.refresh.cpuFrequency.foreground":
+            return .number(Double(store.hardwareCPUFrequencyForegroundRefreshSeconds))
+        case "hardware.refresh.cpuFrequency.background":
+            return .number(Double(store.hardwareCPUFrequencyBackgroundRefreshSeconds))
+        case "hardware.refresh.gpuUsage.foreground":
+            return .number(Double(store.hardwareGPUUsageForegroundRefreshSeconds))
+        case "hardware.refresh.gpuUsage.background":
+            return .number(Double(store.hardwareGPUUsageBackgroundRefreshSeconds))
+        case "hardware.refresh.memory.foreground":
+            return .number(Double(store.hardwareMemoryForegroundRefreshSeconds))
+        case "hardware.refresh.memory.background":
+            return .number(Double(store.hardwareMemoryBackgroundRefreshSeconds))
+        case "hardware.refresh.network.foreground":
+            return .number(Double(store.hardwareNetworkForegroundRefreshSeconds))
+        case "hardware.refresh.network.background":
+            return .number(Double(store.hardwareNetworkBackgroundRefreshSeconds))
+        case "hardware.refresh.diskThroughput.foreground":
+            return .number(Double(store.hardwareDiskForegroundRefreshSeconds))
+        case "hardware.refresh.diskThroughput.background":
+            return .number(Double(store.hardwareDiskBackgroundRefreshSeconds))
+        case "hardware.refresh.diskCapacity.foreground":
+            return .number(Double(store.hardwareDiskCapacityForegroundRefreshSeconds))
+        case "hardware.refresh.diskCapacity.background":
+            return .number(Double(store.hardwareDiskCapacityBackgroundRefreshSeconds))
+        case "hardware.refresh.temperature.foreground":
+            return .number(Double(store.hardwareTemperatureForegroundRefreshSeconds))
+        case "hardware.refresh.temperature.background":
+            return .number(Double(store.hardwareTemperatureBackgroundRefreshSeconds))
+        case "hardware.refresh.fan.foreground":
+            return .number(Double(store.hardwareFanForegroundRefreshSeconds))
+        case "hardware.refresh.fan.background":
+            return .number(Double(store.hardwareFanBackgroundRefreshSeconds))
         case "hardware.refresh.gpuUsage":
             return .number(Double(store.hardwareGPUUsageRefreshSeconds))
         case "hardware.refresh.memory":
@@ -220,6 +308,8 @@ final class CoreSettingsProvider: SettingsStateProvider {
             return .bool(store.showsBatteryPowerFlow)
         case "battery.powerInfoBar.enabled":
             return .bool(store.showsBatteryPowerInfoBar)
+        case "battery.powerModeButtons.enabled":
+            return .bool(store.showsBatteryPowerModeButtons)
         case "battery.highEnergyApps.enabled":
             return .bool(store.showsHighEnergyApps)
         case "keepAwake.displayControl":
@@ -230,6 +320,8 @@ final class CoreSettingsProvider: SettingsStateProvider {
             return .bool(store.allowLidSleepOnBattery)
         case "keepAwake.autoDisableOnLowBattery":
             return .bool(store.autoDisableLidSleepOnLowBattery)
+        case "keepAwake.turnOffBuiltinDisplayOnLidClose":
+            return .bool(store.turnsOffBuiltinDisplayOnLidClose)
         case "bluetooth.deviceList.enabled":
             return .bool(store.showsBluetoothDeviceList)
         case "bluetooth.batteryLevels.enabled":
@@ -266,6 +358,10 @@ final class CoreSettingsProvider: SettingsStateProvider {
             return .string(store.volumeDisplayStyle.rawValue)
         case "battery.bottomIndicatorStyle":
             return .string(store.batteryBottomIndicatorStyle.rawValue)
+        case "battery.legacyChargeLimit.panelButton":
+            return .bool(store.showsLegacyChargeToFullButton)
+        case "battery.legacyChargeLimit.sleepPolicy":
+            return .string(store.legacySleepPolicy.rawValue)
         case "hardware.metricBottomIndicatorStyle":
             return .string(store.metricBottomIndicatorStyle.rawValue)
         case "network.wifiBottomIndicatorStyle":
@@ -278,6 +374,10 @@ final class CoreSettingsProvider: SettingsStateProvider {
             return .array(store.localIconPluginDirectories.map { .string($0) })
         case "hardware.ssd.externalVolumePaths":
             return .array(store.hardwareSSDExternalVolumePaths.sorted().map { .string($0) })
+        case "hardware.speedUnitStyle":
+            return .string(store.hardwareSpeedUnitStyle.rawValue)
+        case "hardware.temperatureUnitStyle":
+            return .string(store.hardwareRingConfiguration.temperatureUnitStyle.rawValue)
         case "hardware.summaryMetrics":
             return .array(store.enabledHardwareSummaryMetrics.map(\.rawValue).sorted().map { .string($0) })
         case "panel.modules.hardwareMonitor":
@@ -296,6 +396,8 @@ final class CoreSettingsProvider: SettingsStateProvider {
             return .bool(store.showsBluetoothPowerControl)
         case "battery.chargeToFullButton.enabled":
             return .bool(store.showsChargeToFullNowButton)
+        case "battery.chargeToFullCancel.enabled":
+            return .bool(store.enablesChargeToFullCancel)
         case "battery.chargeToFullRestoreLimit":
             return .number(store.chargeToFullRestoreLimit)
         case "battery.charging.boltHeartbeat":
@@ -378,8 +480,14 @@ final class CoreSettingsProvider: SettingsStateProvider {
             return .bool(store.showsPanelDetailsAlongside)
         case "panel.behavior.scrollWheelStepPercent":
             return .number(store.popupScrollWheelStepPercent)
+        case "panel.behavior.scrollWheelAdjustsSliders":
+            return .bool(store.popupPanelScrollWheelAdjustsSliders)
         case "panel.modules.enabled":
             return .array(store.enabledPopupSections.map(\.rawValue).sorted().map { .string($0) })
+        case "quickActions.columns":
+            return .string(store.quickActionColumns.rawValue)
+        case "quickActions.tileHeight":
+            return .string(store.quickActionTileHeight.rawValue)
         default:
             // A handled id reaching this branch means the switch is missing a case.
             assert(!Self.handledPreferenceIDs.contains(id), "handled core id missing get case: \(id)")
@@ -390,6 +498,12 @@ final class CoreSettingsProvider: SettingsStateProvider {
     // MARK: - Write
 
     func setValue(_ value: SettingsTransferValue, for id: String) {
+        if let (jobID, key) = CollectionSemanticAdapter.parse(id) {
+            if let number = Self.number(value) {
+                CollectionCadenceStore(settings: store).setValue(Int(number), for: jobID, key: key)
+            }
+            return
+        }
         switch id {
         case "general.menuBarRightClickAction":
             if case .string(let raw) = value, let parsed = MenuBarRightClickAction(rawValue: raw) {
@@ -397,9 +511,17 @@ final class CoreSettingsProvider: SettingsStateProvider {
             }
         case "general.iconSize":
             if let number = Self.number(value) { store.iconSize = number }
+        case "general.appearance":
+            if case .string(let raw) = value, let parsed = StatusTrioAppearance(rawValue: raw) {
+                store.statusTrioAppearance = parsed
+            }
         case "panel.appearance.backgroundStyle":
             if case .string(let raw) = value, let parsed = PanelBackgroundStyle(rawValue: raw) {
                 store.panelBackgroundStyle = parsed
+            }
+        case "panel.behavior.openAnimation":
+            if case .string(let raw) = value, let parsed = PanelOpenAnimation(rawValue: raw) {
+                store.panelOpenAnimation = parsed
             }
         case "panel.appearance.boldText":
             if case .bool(let flag) = value { store.applyPanelBoldTextToggle(flag) }
@@ -477,6 +599,48 @@ final class CoreSettingsProvider: SettingsStateProvider {
             if let number = Self.number(value) { store.hardwareTemperatureRefreshSeconds = Int(number) }
         case "hardware.refresh.disk":
             if let number = Self.number(value) { store.hardwareDiskRefreshSeconds = Int(number) }
+        case "hardware.refresh.cpuFrequency":
+            if let number = Self.number(value) { store.hardwareCPUFrequencyRefreshSeconds = Int(number) }
+        case "hardware.refresh.diskCapacity":
+            if let number = Self.number(value) { store.hardwareDiskCapacityRefreshSeconds = Int(number) }
+        case "hardware.refresh.ui":
+            if let number = Self.number(value) { store.hardwareUIRefreshIntervalSeconds = Int(number) }
+        case "hardware.refresh.cpuUsage.foreground":
+            if let number = Self.number(value) { store.hardwareCPUUsageForegroundRefreshSeconds = Int(number) }
+        case "hardware.refresh.cpuUsage.background":
+            if let number = Self.number(value) { store.hardwareCPUUsageBackgroundRefreshSeconds = Int(number) }
+        case "hardware.refresh.cpuFrequency.foreground":
+            if let number = Self.number(value) { store.hardwareCPUFrequencyForegroundRefreshSeconds = Int(number) }
+        case "hardware.refresh.cpuFrequency.background":
+            if let number = Self.number(value) { store.hardwareCPUFrequencyBackgroundRefreshSeconds = Int(number) }
+        case "hardware.refresh.gpuUsage.foreground":
+            if let number = Self.number(value) { store.hardwareGPUUsageForegroundRefreshSeconds = Int(number) }
+        case "hardware.refresh.gpuUsage.background":
+            if let number = Self.number(value) { store.hardwareGPUUsageBackgroundRefreshSeconds = Int(number) }
+        case "hardware.refresh.memory.foreground":
+            if let number = Self.number(value) { store.hardwareMemoryForegroundRefreshSeconds = Int(number) }
+        case "hardware.refresh.memory.background":
+            if let number = Self.number(value) { store.hardwareMemoryBackgroundRefreshSeconds = Int(number) }
+        case "hardware.refresh.network.foreground":
+            if let number = Self.number(value) { store.hardwareNetworkForegroundRefreshSeconds = Int(number) }
+        case "hardware.refresh.network.background":
+            if let number = Self.number(value) { store.hardwareNetworkBackgroundRefreshSeconds = Int(number) }
+        case "hardware.refresh.diskThroughput.foreground":
+            if let number = Self.number(value) { store.hardwareDiskForegroundRefreshSeconds = Int(number) }
+        case "hardware.refresh.diskThroughput.background":
+            if let number = Self.number(value) { store.hardwareDiskBackgroundRefreshSeconds = Int(number) }
+        case "hardware.refresh.diskCapacity.foreground":
+            if let number = Self.number(value) { store.hardwareDiskCapacityForegroundRefreshSeconds = Int(number) }
+        case "hardware.refresh.diskCapacity.background":
+            if let number = Self.number(value) { store.hardwareDiskCapacityBackgroundRefreshSeconds = Int(number) }
+        case "hardware.refresh.temperature.foreground":
+            if let number = Self.number(value) { store.hardwareTemperatureForegroundRefreshSeconds = Int(number) }
+        case "hardware.refresh.temperature.background":
+            if let number = Self.number(value) { store.hardwareTemperatureBackgroundRefreshSeconds = Int(number) }
+        case "hardware.refresh.fan.foreground":
+            if let number = Self.number(value) { store.hardwareFanForegroundRefreshSeconds = Int(number) }
+        case "hardware.refresh.fan.background":
+            if let number = Self.number(value) { store.hardwareFanBackgroundRefreshSeconds = Int(number) }
         case "hardware.topApps.refreshSeconds":
             if let number = Self.number(value) { store.hardwareTopAppsRefreshSeconds = Int(number) }
         case "hardware.history.windowMinutes":
@@ -497,6 +661,8 @@ final class CoreSettingsProvider: SettingsStateProvider {
             if case .bool(let flag) = value { store.showsBatteryPowerFlow = flag }
         case "battery.powerInfoBar.enabled":
             if case .bool(let flag) = value { store.showsBatteryPowerInfoBar = flag }
+        case "battery.powerModeButtons.enabled":
+            if case .bool(let flag) = value { store.showsBatteryPowerModeButtons = flag }
         case "battery.highEnergyApps.enabled":
             if case .bool(let flag) = value { store.showsHighEnergyApps = flag }
         case "keepAwake.displayControl":
@@ -507,6 +673,8 @@ final class CoreSettingsProvider: SettingsStateProvider {
             if case .bool(let flag) = value { store.allowLidSleepOnBattery = flag }
         case "keepAwake.autoDisableOnLowBattery":
             if case .bool(let flag) = value { store.autoDisableLidSleepOnLowBattery = flag }
+        case "keepAwake.turnOffBuiltinDisplayOnLidClose":
+            if case .bool(let flag) = value { store.turnsOffBuiltinDisplayOnLidClose = flag }
         case "bluetooth.deviceList.enabled":
             if case .bool(let flag) = value { store.showsBluetoothDeviceList = flag }
         case "bluetooth.batteryLevels.enabled":
@@ -543,6 +711,12 @@ final class CoreSettingsProvider: SettingsStateProvider {
             if case .string(let raw) = value, let parsed = VolumeDisplayStyle(rawValue: raw) { store.volumeDisplayStyle = parsed }
         case "battery.bottomIndicatorStyle":
             if case .string(let raw) = value, let parsed = VolumeDisplayStyle(rawValue: raw) { store.batteryBottomIndicatorStyle = parsed }
+        case "battery.legacyChargeLimit.panelButton":
+            if case .bool(let flag) = value { store.showsLegacyChargeToFullButton = flag }
+        case "battery.legacyChargeLimit.sleepPolicy":
+            if case .string(let raw) = value, let parsed = LegacySleepPolicy(rawValue: raw) {
+                store.legacySleepPolicy = parsed
+            }
         case "hardware.metricBottomIndicatorStyle":
             if case .string(let raw) = value, let parsed = VolumeDisplayStyle(rawValue: raw) { store.metricBottomIndicatorStyle = parsed }
         case "network.wifiBottomIndicatorStyle":
@@ -555,6 +729,14 @@ final class CoreSettingsProvider: SettingsStateProvider {
             store.localIconPluginDirectories = Self.strings(value)
         case "hardware.ssd.externalVolumePaths":
             store.hardwareSSDExternalVolumePaths = Set(Self.strings(value))
+        case "hardware.speedUnitStyle":
+            if case .string(let raw) = value, let parsed = SpeedUnitStyle(rawValue: raw) {
+                store.hardwareSpeedUnitStyle = parsed
+            }
+        case "hardware.temperatureUnitStyle":
+            if case .string(let raw) = value, let parsed = TemperatureUnitStyle(rawValue: raw) {
+                store.hardwareRingConfiguration.temperatureUnitStyle = parsed
+            }
         case "hardware.summaryMetrics":
             store.setEnabledHardwareSummaryMetrics(Set(Self.strings(value).compactMap { HardwareSummaryMetric(rawValue: $0) }))
         case "panel.modules.hardwareMonitor":
@@ -573,6 +755,8 @@ final class CoreSettingsProvider: SettingsStateProvider {
             if case .bool(let flag) = value { store.showsBluetoothPowerControl = flag }
         case "battery.chargeToFullButton.enabled":
             if case .bool(let flag) = value { store.showsChargeToFullNowButton = flag }
+        case "battery.chargeToFullCancel.enabled":
+            if case .bool(let flag) = value { store.enablesChargeToFullCancel = flag }
         case "battery.chargeToFullRestoreLimit":
             if let number = Self.number(value) { store.chargeToFullRestoreLimit = number }
         case "battery.charging.boltHeartbeat":
@@ -655,9 +839,19 @@ final class CoreSettingsProvider: SettingsStateProvider {
             if case .bool(let flag) = value { store.showsPanelDetailsAlongside = flag }
         case "panel.behavior.scrollWheelStepPercent":
             if let number = Self.number(value) { store.popupScrollWheelStepPercent = number }
+        case "panel.behavior.scrollWheelAdjustsSliders":
+            if case .bool(let flag) = value { store.popupPanelScrollWheelAdjustsSliders = flag }
         case "panel.modules.enabled":
             let desired = Set(Self.strings(value).compactMap { PopupSection(rawValue: $0) })
             for section in PopupSection.allCases { store.setPopupSection(section, enabled: desired.contains(section)) }
+        case "quickActions.columns":
+            if case .string(let raw) = value, let columns = QuickActionColumns(rawValue: raw) {
+                store.quickActionColumns = columns
+            }
+        case "quickActions.tileHeight":
+            if case .string(let raw) = value, let height = QuickActionTileHeight(rawValue: raw) {
+                store.quickActionTileHeight = height
+            }
         default:
             assert(!Self.handledPreferenceIDs.contains(id), "handled core id missing set case: \(id)")
             break

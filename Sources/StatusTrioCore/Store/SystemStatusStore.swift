@@ -196,6 +196,14 @@ final class SystemStatusStore: ObservableObject {
     /// Keep-awake quick actions (#295): display assertion plus the helper-backed
     /// lid-close toggle. Dormant until the user turns one on.
     let sleepControl: SleepControlController
+    /// System light/dark appearance quick action. Reads/writes through the
+    /// runtime-resolved SkyLight entry points; inert when they are missing.
+    let appearance: SystemAppearanceController
+    /// Night Shift quick action. Reads/writes through a validated
+    /// CoreBrightness client; inert when the ABI does not match.
+    let nightShift: NightShiftController
+    /// One-shot session commands (Lock Screen, Screen Saver).
+    let sessionActions: SessionActionController
     /// The low-battery → Low Power Mode automation (#246).
     private let lowPowerAutoEnable = LowPowerAutoEnableController()
     private var autoLowPowerVerificationTask: Task<Void, Never>?
@@ -206,6 +214,7 @@ final class SystemStatusStore: ObservableObject {
     private let helperReadiness: any HelperReadinessProviding
 
     private let batteryMonitor: any BatteryMonitoring
+    private var batteryBurstTask: Task<Void, Never>?
     private let wifiMonitor: any WiFiMonitoring
     private let connectionMonitor: (any NetworkConnectionMonitoring)?
     private let vpnMonitor: (any VPNMonitoring)?
@@ -256,6 +265,7 @@ final class SystemStatusStore: ObservableObject {
     private var inputSettingEnabled = false
     private var isInputEnabled = false
     private var refreshTask: Task<Void, Never>?
+    private var lastFallbackRefreshAt: Date?
     private var fallbackTickCount = 0
     /// Consecutive fallback ticks skipped because the display was asleep. Reset
     /// by either wake notification and whenever a tick actually runs, so
@@ -387,6 +397,9 @@ final class SystemStatusStore: ObservableObject {
         lowPowerMode: LowPowerModeController = LowPowerModeController(),
         highPowerMode: HighPowerModeController = HighPowerModeController(),
         sleepControl: SleepControlController = SleepControlController(),
+        appearance: SystemAppearanceController = SystemAppearanceController(),
+        nightShift: NightShiftController = NightShiftController(),
+        sessionActions: SessionActionController = SessionActionController(),
         helperReadiness: (any HelperReadinessProviding)? = nil,
         powerModeNotifications: any PowerModeNotificationMonitoring = PowerModeNotificationMonitor(),
         vpnConnectionController: any VPNConnectionControlling = SystemVPNConnectionController(),
@@ -426,6 +439,9 @@ final class SystemStatusStore: ObservableObject {
         self.lowPowerMode = lowPowerMode
         self.highPowerMode = highPowerMode
         self.sleepControl = sleepControl
+        self.appearance = appearance
+        self.nightShift = nightShift
+        self.sessionActions = sessionActions
         self.helperReadiness = helperReadiness ?? SharedHelperReadiness()
         self.powerModeNotifications = powerModeNotifications
         self.snapshot = initialSnapshot
@@ -1242,6 +1258,24 @@ final class SystemStatusStore: ObservableObject {
         setPopoverVisible(true)
     }
 
+    /// Re-reads the battery immediately and twice more shortly after. A legacy
+    /// (firmware) charge command can change the charging state without an IOPS
+    /// power-source notification, so the panel subtitle would otherwise stay on
+    /// "已连接电源" until the fallback poll. The short burst covers the moment the
+    /// hardware actually flips between charging and not charging.
+    func refreshBatteryBurst() {
+        batteryMonitor.refresh()
+        batteryBurstTask?.cancel()
+        batteryBurstTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .milliseconds(700))
+            guard !Task.isCancelled, let self, !self.hasStopped else { return }
+            self.batteryMonitor.refresh()
+            try? await Task.sleep(for: .milliseconds(1300))
+            guard !Task.isCancelled, !self.hasStopped else { return }
+            self.batteryMonitor.refresh()
+        }
+    }
+
     func bindExternalVolumeSettings(_ settings: SettingsStore) {
         guard !hasStopped else { return }
         boundExternalVolumeSettings = settings
@@ -1296,6 +1330,14 @@ final class SystemStatusStore: ObservableObject {
         // called after stop() it must not resurrect polling.
         guard hasStarted, !hasStopped else { return }
         startRefreshTask()
+        // A power-source switch can shorten the interval. If the last poll is
+        // already older than the new interval, read now instead of waiting a
+        // full new cycle at the old cadence.
+        let seconds = TimeInterval(interval.components.seconds)
+        if let lastFallbackRefreshAt,
+           Date().timeIntervalSince(lastFallbackRefreshAt) >= seconds {
+            fallbackRefreshTick()
+        }
     }
 
     func setPopoverVisible(_ visible: Bool) {
@@ -1430,6 +1472,7 @@ final class SystemStatusStore: ObservableObject {
     /// icon are currently drawing.
     private func fallbackRefreshTick() {
         guard !hasStopped else { return }
+        lastFallbackRefreshAt = Date()
 
         // Asleep skips this tick's work: the timer keeps ticking, the stride
         // counter does not advance, and either wake notification clears the flag
@@ -1955,11 +1998,11 @@ final class SystemStatusStore: ObservableObject {
                 // user is currently scrolling.
                 var reconciled = value
                 reconciled.scalar = pending
-                liveInput = reconciled
+                if liveInput != reconciled { liveInput = reconciled }
                 return
             }
         }
-        liveInput = value
+        if liveInput != value { liveInput = value }
     }
 
     /// Starts and stops the wired link read.
