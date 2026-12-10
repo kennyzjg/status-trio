@@ -68,6 +68,8 @@ extension SettingsStore {
                 ),
                 runtimeOptions: IconPresentationRuntimeOptions(
                     connectionCenterSource: appearance.connectionOptions.centerSource,
+                    connectionCenterMetric: appearance.connectionOptions.centerMetric,
+                    connectionCenterCustomIcon: appearance.connectionOptions.centerCustomIcon,
                     prioritizesNetworkErrorsOverInputSource: appearance.connectionOptions.prioritizesNetworkErrors,
                     batteryFullThreshold: appearance.batteryOptions.fullThreshold,
                     bluetoothAudioIconChoice: appearance.bluetoothAudioOptions.iconChoice,

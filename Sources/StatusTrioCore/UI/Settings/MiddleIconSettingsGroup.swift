@@ -9,6 +9,7 @@ struct MiddleIconSettingsGroup: View {
     var showsGroupTitle: Bool = true
     @EnvironmentObject private var localization: Localization
     @State private var showsNetworkIconOptions = false
+    @State private var showsCustomIconPicker = false
 
     var body: some View {
         SettingsGroup(showsGroupTitle ? localization.string(.settingsMiddleIconTitle) : nil) {
@@ -20,6 +21,11 @@ struct MiddleIconSettingsGroup: View {
             // icon-row inset that would leave a gap on the left.
             SettingsDivider(inset: SettingsMetrics.rowPaddingH)
             middleIconSizeRow
+
+            if store.connectionCenterSource == .customIcon {
+                SettingsDivider()
+                customIconEditRow
+            }
 
             if store.connectionCenterSource == .network {
                 SettingsDivider()
@@ -37,6 +43,11 @@ struct MiddleIconSettingsGroup: View {
                 inputSourceMarkerRow
             }
 
+            if store.connectionCenterSource == .hardwareMetric {
+                SettingsDivider()
+                centerMetricPicker
+            }
+
             if store.connectionCenterSource != .network {
                 SettingsDivider()
                 SettingsToggleRow(
@@ -47,6 +58,72 @@ struct MiddleIconSettingsGroup: View {
                 )
                 .accessibilityIdentifier("appIcon.networkWarnings")
             }
+        }
+        .sheet(isPresented: $showsCustomIconPicker) {
+            MenuBarLeadingIconPicker(
+                spec: store.connectionCenterCustomIcon,
+                localization: localization,
+                onChange: { applyCustomIcon($0) },
+                titleKey: .settingsMiddleIconCustomPicker
+            )
+        }
+    }
+
+    /// Stores the picked glyph. The tile selects the source like every other
+    /// option; the picker is only opened from the edit row, so choosing Custom
+    /// does not force a modal. Removing the glyph keeps Custom selected and the
+    /// centre falls back to the network glyph until another icon is picked.
+    private func applyCustomIcon(_ icon: MenuBarIconSpec?) {
+        store.connectionCenterCustomIcon = icon.flatMap { SettingsStore.drawableCenterCustomIcon($0) }
+    }
+
+    private var customIconEditRow: some View {
+        SettingsRow(
+            "app.badge",
+            tint: .blue,
+            title: localization.string(.settingsMiddleIconCustomIcon),
+            subtitle: customIconSubtitle
+        ) {
+            HStack(spacing: 8) {
+                customIconGlyph
+                    .frame(width: 22, height: 22)
+                Button(localization.string(.settingsMiddleIconCustomIconChoose)) {
+                    showsCustomIconPicker = true
+                }
+                .controlSize(.small)
+            }
+        }
+        .accessibilityIdentifier("appIcon.middleCustomIcon")
+    }
+
+    @ViewBuilder
+    private var customIconGlyph: some View {
+        switch store.connectionCenterCustomIcon?.source {
+        case let .sfSymbol(name):
+            Image(systemName: name)
+                .font(.system(size: 14))
+        case let .character(value):
+            Text(String(value.prefix(1)))
+                .font(.system(size: 14, weight: .medium))
+        case let .emoji(value):
+            Text(value)
+                .font(.system(size: 14))
+        case .asset, .none:
+            Image(systemName: "plus")
+                .font(.system(size: 12, weight: .medium))
+                .foregroundStyle(.secondary)
+        }
+    }
+
+    private var customIconSubtitle: String {
+        guard let icon = store.connectionCenterCustomIcon else {
+            return localization.string(.settingsMiddleIconCustomIconEmpty)
+        }
+        switch icon.source {
+        case let .sfSymbol(name): return name
+        case let .character(value): return value
+        case let .emoji(value): return value
+        case let .asset(name): return name
         }
     }
 
@@ -141,7 +218,12 @@ struct MiddleIconSettingsGroup: View {
             selection: $store.connectionCenterSource,
             options: ConnectionCenterSource.allCases,
             caption: { sourceLabel($0) },
-            preview: { MiddleIconSourcePreview(source: $0) }
+            preview: {
+                MiddleIconSourcePreview(
+                    source: $0,
+                    customIcon: store.connectionCenterCustomIcon
+                )
+            }
         )
     }
 
@@ -153,8 +235,43 @@ struct MiddleIconSettingsGroup: View {
         case .batteryPercentage: .settingsMiddleIconBatteryPercentage
         case .power: .settingsMiddleIconPower
         case .chargingStatus: .settingsMiddleIconChargingStatus
+        case .hardwareMetric: .settingsMiddleIconHardwareMetric
+        case .customIcon: .settingsMiddleIconCustom
         }
         return localization.string(key)
+    }
+
+    /// The reading the slot draws when the source is `.hardwareMetric`.
+    ///
+    /// The groups mirror the ring's top-marker menu, including the readings
+    /// backed by the general status snapshot (volume, Wi-Fi signal, battery
+    /// level), so every numeric reading is reachable from this page.
+    private var centerMetricPicker: some View {
+        SettingsGroupedMenuRow(
+            symbol: store.connectionCenterMetric.systemImage,
+            tint: .purple,
+            title: localization.string(.settingsMiddleIconMetric),
+            subtitle: localization.string(.settingsMiddleIconMetricDescription),
+            selection: $store.connectionCenterMetric,
+            groups: centerMetricGroups,
+            label: { localization.string($0.titleKey) }
+        )
+        .accessibilityIdentifier("appIcon.centerMetric")
+    }
+
+    private var centerMetricGroups: [(title: String, options: [HardwareMonitorMetric])] {
+        let cpu: [HardwareMonitorMetric] = store.hardwareTemperatureMonitoringEnabled
+            ? [.cpuUsage, .cpuTemperature] : [.cpuUsage]
+        let gpu: [HardwareMonitorMetric] = store.hardwareTemperatureMonitoringEnabled
+            ? [.gpuUsage, .gpuTemperature] : [.gpuUsage]
+        return [
+            ("CPU", cpu),
+            ("GPU", gpu),
+            (localization.string(.hardwareDetailTitleMemory), [.memoryUsage, .memoryPressure]),
+            (localization.string(.settingsHardwareRingGroupOther),
+             [.batteryTemperature, .fan, .downloadSpeed, .uploadSpeed,
+              .volume, .wifiSignal, .batteryLevel])
+        ]
     }
 
     /// How Apple's two Pinyin input sources draw their middle marker. Defaults
@@ -358,13 +475,18 @@ private struct MiddleBluetoothIconOptions: View {
 /// so each tile shows exactly what the slot will draw.
 private struct MiddleIconSourcePreview: View {
     let source: ConnectionCenterSource
+    let customIcon: MenuBarIconSpec?
     @Environment(\.colorScheme) private var colorScheme
 
     var body: some View {
         let dark = colorScheme == .dark
         ZStack {
             MenuBarPreviewBackdrop(isDarkBackground: dark, cornerRadius: 6)
-            if let image = MiddleIconPreviewScene.image(for: source, isDarkBackground: dark) {
+            if let image = MiddleIconPreviewScene.image(
+                for: source,
+                customIcon: customIcon,
+                isDarkBackground: dark
+            ) {
                 Image(nsImage: image)
                     .resizable()
                     .interpolation(.high)
@@ -418,9 +540,60 @@ private enum MiddleIconPreviewScene {
         )
     )
 
-    static func image(for source: ConnectionCenterSource, isDarkBackground: Bool) -> NSImage? {
+    static func image(
+        for source: ConnectionCenterSource,
+        customIcon: MenuBarIconSpec?,
+        isDarkBackground: Bool
+    ) -> NSImage? {
+        let design = designAppearance(for: source, customIcon: customIcon)
+        return StatusIconPreviewCache.shared.image(
+            scene: design,
+            size: 28,
+            scale: 2,
+            appearance: MenuBarPreviewBackdrop.appearance(isDarkBackground: isDarkBackground)
+        )
+    }
+
+    /// The hardware card resolves through the V1 plugin, which owns its own
+    /// sample values. Match the shared snapshot's charging battery so its ring
+    /// uses the same green as every other tile instead of the discharging
+    /// colour, while keeping the tile's 76/45 sample numbers.
+    private static var hardwarePreviewSamples: IconPreviewSampleValues {
+        var samples = IconPreviewSampleValues()
+        samples.macBattery = MacBatteryPreviewSample(
+            isPresent: true,
+            percentage: 76,
+            isCharging: true
+        )
+        return samples
+    }
+
+    /// The scene one source card draws. The hardware-metric card resolves
+    /// through the same plugin the live icon uses, with the deterministic
+    /// preview sample, so the card shows a real number instead of an empty slot.
+    private static func designAppearance(
+        for source: ConnectionCenterSource,
+        customIcon: MenuBarIconSpec?
+    ) -> IconSceneState {
+        if source == .hardwareMetric {
+            var configuration = IconConfigurationV1.classic
+            configuration.composition.center = SlotSelection(primary: .hardwareMetric, fallback: nil)
+            var inputs = IconPreviewInputBuilder.simulated(
+                samples: hardwarePreviewSamples,
+                configuration: configuration,
+                target: .currentAudioOutput,
+                now: now
+            )
+            inputs.system.centerMetric = .cpuUsage
+            return IconCompositionResolver.resolve(
+                inputs: inputs,
+                configuration: configuration,
+                now: now
+            ).scene
+        }
         let connection = ConnectionIconOptions(
             centerSource: source,
+            centerCustomIcon: customIcon,
             prioritizesNetworkErrors: true,
             wifiScale: 1.0
         )
@@ -438,16 +611,10 @@ private enum MiddleIconPreviewScene {
                 ? SystemPowerSample(watts: 24, readAt: now)
                 : nil
         )
-        let scene = IconPresentationMapper.scene(
+        return IconPresentationMapper.scene(
             inputs: inputs,
             configuration: configuration,
             now: now
-        )
-        return StatusIconPreviewCache.shared.image(
-            scene: scene,
-            size: 28,
-            scale: 2,
-            appearance: MenuBarPreviewBackdrop.appearance(isDarkBackground: isDarkBackground)
         )
     }
 }

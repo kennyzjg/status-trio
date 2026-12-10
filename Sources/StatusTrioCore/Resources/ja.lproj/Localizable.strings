@@ -75,8 +75,16 @@
 "settings.appIcon.middleIcon.power" = "消費電力（W）";
 "settings.appIcon.middleIcon.chargingStatus" = "充電状態";
 "settings.appIcon.middleIcon.chargingStatus.description" = "パーセントの代わりに充電状態を表示します。重複を避けるため、上部アークの充電インジケータはオフになります。";
+"settings.appIcon.middleIcon.hardwareMetric" = "ハードウェア指標";
+"settings.appIcon.middleIcon.custom" = "カスタム";
+"settings.appIcon.middleIcon.customPicker" = "中央アイコンを選択";
+"settings.appIcon.middleIcon.customIcon" = "カスタムアイコン";
+"settings.appIcon.middleIcon.customIcon.choose" = "アイコンを選択…";
+"settings.appIcon.middleIcon.customIcon.empty" = "アイコン未選択";
+"settings.appIcon.middleIcon.metric" = "指標";
+"settings.appIcon.middleIcon.metric.description" = "中央に表示する数値：CPU/GPU 使用率、メモリ、温度、ファン、ネットワーク速度、音量、Wi-Fi 信号、バッテリー残量。";
 "settings.appIcon.middleIcon.size" = "中央アイコンのサイズ";
-"settings.appIcon.middleIcon.size.description" = "中央に表示するすべての内容（Wi-Fi、Bluetooth、入力ソース、数字）で共通のサイズです。";
+"settings.appIcon.middleIcon.size.description" = "中央に表示するすべての内容（Wi-Fi、Bluetooth、入力ソース、数値、カスタムアイコン）で共通のサイズです。";
 "settings.appIcon.middleIcon.networkWarnings" = "ネットワークの問題を優先";
 "settings.appIcon.middleIcon.networkWarnings.description" = "Mac が実際にオフラインのときは、選択したソースの代わりにネットワークの状態を表示します。";
 "settings.appIcon.middleIcon.inputSourceMarker" = "ピンインのアイコン";
@@ -1199,6 +1207,7 @@
 "settings.battery.legacyChargeLimit.target" = "最大充電量";
 "settings.battery.legacyChargeLimit.targetSliderNote" = "80〜100% をドラッグ。100% は制限なし。";
 "settings.battery.legacyChargeLimit.optimizedChargingNote" = "「システム設定 → バッテリー → バッテリーの状態」で「最適化されたバッテリー充電」をオフにすることをおすすめします。";
+"settings.battery.legacyChargeLimit.autoOffAfterUpdate" = "macOS をアップデートすると上限は自動的にオフになります。必要ならもう一度オンにしてください。";
 "settings.battery.legacyChargeLimit.sleepPolicy" = "スリープ時";
 "settings.battery.legacyChargeLimit.sleepPolicyDescription" = "フタを閉じたときの充電の扱い。";
 "settings.battery.legacyChargeLimit.sleepPause" = "充電を一時停止";
@@ -1234,8 +1243,12 @@
 "settings.battery.colors.discharging" = "放電中（電源未接続）";
 "battery.lowPowerMode.autoEnable" = "低電力モードを自動でオン";
 "battery.lowPowerMode.autoEnableDescription" = "電源を外すと、バッテリー残量が低バッテリーしきい値を下回ったときに低電力モードが自動でオンになります。低バッテリーごとに 1 回だけです。";
+"battery.lowPowerMode.autoDisable" = "低電力モードを自動で解除";
+"battery.lowPowerMode.autoDisableDescription" = "バッテリー残量が自動解除のしきい値に達すると、低電力モードが自動でオフになります。この値まで充電された場合が対象で、電源をつないだだけでは解除されません。";
 "settings.battery.autoLowPowerThreshold" = "自動オンにするしきい値";
 "settings.battery.autoLowPowerThresholdDescription" = "バッテリー駆動時にバッテリー残量がこの値まで下がると、低電力モードがオンになります。";
+"settings.battery.autoLowPowerDisableThreshold" = "自動解除のしきい値";
+"settings.battery.autoLowPowerDisableThresholdDescription" = "バッテリー残量がこの値に達すると低電力モードがオフになります。自動有効化のしきい値とは独立しています。";
 "battery.highPowerMode.toggle" = "高電力モード";
 "battery.details.highPower.unsupported" = "非対応";
 "battery.highPowerMode.toggleDescription" = "ファンの回転数を上げて高い持続性能を引き出します。ファンの騒音は大きくなります。";
@@ -1312,6 +1325,8 @@
 "hardware.monitor.gpu" = "GPU 使用率";
 "hardware.monitor.temperature" = "CPU 温度";
 "hardware.monitor.gpuTemperature" = "GPU 温度";
+"hardware.monitor.hottestCPU" = "最高温度";
+"hardware.monitor.hottestGPU" = "最高温度";
 "hardware.monitor.fan" = "ファン";
 "hardware.monitor.collecting" = "取得中";
 "hardware.monitor.unsupported" = "非対応";
@@ -1346,7 +1361,6 @@
 "hardware.monitor.settings.showInPanel.description" = "ハードウェアモニターカードをステータスパネルに追加します。";
 "hardware.monitor.settings.metrics" = "項目";
 "hardware.monitor.settings.metrics.description" = "表示する項目を選択し、ドラッグで並べ替えます。最後の1つはオフにできません。";
-"hardware.monitor.battery" = "バッテリー";
 
 // MARK: - Hardware monitor ring (system monitoring)
 "settings.ringContent.hardwareMonitor" = "カスタム";
@@ -1506,7 +1520,7 @@
 "app.forceQuit.confirmAction" = "強制終了";
 "app.forceQuit.failed" = "%@ を終了できませんでした（別のユーザーまたはシステムプロセスの可能性があります）。";
 "hardware.detail.totalUsage" = "合計使用率";
-"hardware.detail.temperature" = "温度";
+"hardware.detail.temperature" = "平均温度";
 "hardware.detail.logicalCores" = "論理コア";
 "hardware.detail.efficiencyCores" = "効率コア";
 "hardware.detail.performanceCores" = "高性能コア";
@@ -1605,8 +1619,9 @@
 "menubar.metric.diskCombinedUsagePercent" = "全ディスク使用率";
 "menubar.metric.diskCombinedFree" = "全ディスク空き容量";
 "menubar.metric.diskFree" = "ディスク空き";
-"menubar.metric.wifiConnected" = "Connected";
-"menubar.metric.wifiDisconnected" = "Disconnected";
+"menubar.metric.wifiStatus" = "Wi-Fi ステータス";
+"menubar.metric.wifiConnected" = "接続済み";
+"menubar.metric.wifiDisconnected" = "未接続";
 "menubar.instance.disable" = "Disable This Instance";
 "menubar.instance.editStyle" = "Edit Style…";
 "settings.tab.menuBarInstances" = "メニューバーのレイアウト";
@@ -1629,6 +1644,7 @@
 "menubar.editor.systemDefault" = "System default";
 "menubar.editor.leadingIcon" = "Leading icon";
 "menubar.editor.customIcon" = "Custom Icon";
+"menubar.editor.close" = "閉じる";
 "menubar.editor.chooseIcon" = "Choose Icon";
 "menubar.editor.searchIcons" = "Search icons";
 "menubar.editor.iconSize" = "Icon size";
