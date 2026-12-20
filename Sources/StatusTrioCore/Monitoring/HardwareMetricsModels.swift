@@ -194,9 +194,14 @@ struct MemoryPressureReading: Equatable, Sendable {
     /// or out of range; never substituted with a fabricated value.
     let percent: Int?
     let sampledAt: Date
+    /// How long this reading stays live. The service widens it to the memory
+    /// collector's cadence so a slow collection interval does not blank the
+    /// icon between scheduled reads; non-service previews keep 8 s.
+    var freshnessWindow: TimeInterval = HardwareMetricSample.freshnessInterval
 
     func isFresh(at now: Date) -> Bool {
-        HardwareMetricSample.freshRange.contains(now.timeIntervalSince(sampledAt))
+        let window = max(HardwareMetricSample.freshnessInterval, freshnessWindow)
+        return (-5.0...window).contains(now.timeIntervalSince(sampledAt))
     }
 }
 
@@ -351,8 +356,11 @@ struct HardwareMetricsSnapshot: Equatable, Sendable {
             copy.memoryPressure = nil
         }
         if let frequency = cpuFrequency {
+            // Frequency is a cached estimate shown until a new read lands; the
+            // sample carries its own freshness, so the raw value may survive the
+            // short freshness window without being presented as live telemetry.
             let age = now.timeIntervalSince(frequency.sampledAt)
-            if age < -HardwareMetricSample.freshRange.upperBound || age > HardwareMetricSample.freshRange.upperBound {
+            if age < -HardwareMetricSample.cacheLifetime || age > HardwareMetricSample.cacheLifetime {
                 copy.cpuFrequency = nil
             }
         }

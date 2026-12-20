@@ -11,6 +11,7 @@ struct MenuBarInstanceRowContent<Actions: View>: View {
     @ObservedObject var store: SettingsStore
     let localization: Localization
     @Binding var isEnabled: Bool
+    var nameLineLimit: Int? = 2
     @ViewBuilder var actions: () -> Actions
 
     var body: some View {
@@ -27,7 +28,7 @@ struct MenuBarInstanceRowContent<Actions: View>: View {
             VStack(alignment: .leading, spacing: 1) {
                 Text(displayName)
                     .font(.system(size: 12.5, weight: .medium))
-                    .lineLimit(2)
+                    .lineLimit(nameLineLimit)
                     .multilineTextAlignment(.leading)
                     .fixedSize(horizontal: false, vertical: true)
                     .help(displayName)
@@ -47,7 +48,7 @@ struct MenuBarInstanceRowContent<Actions: View>: View {
 
             actions()
         }
-        .padding(.vertical, 5)
+        .padding(.vertical, SettingsMetrics.listRowPaddingV)
     }
 
     private var displayName: String {
@@ -71,13 +72,17 @@ enum MenuBarInstanceRowSummary {
         for instance: MenuBarInstance,
         localization: Localization
     ) -> String {
+        // Line instances only for now; the ring row summary arrives with the
+        // ring editor. An absent payload reads as the empty default so the row
+        // never shows a fabricated count.
+        let lines = instance.content.lines
         let layout = localization.string(
-            instance.layoutMode == .singleLine
+            lines?.layoutMode == .singleLine
                 ? .menuBarEditorSingleLine
                 : .menuBarEditorDoubleLine
         )
-        let count = (instance.top?.elements.count ?? 0)
-            + (instance.bottom?.elements.count ?? 0)
+        let count = (lines?.top?.elements.count ?? 0)
+            + (lines?.bottom?.elements.count ?? 0)
         return "\(layout) · \(count) \(localization.string(.menuBarEditorItems))"
     }
 }

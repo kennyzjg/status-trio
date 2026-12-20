@@ -56,23 +56,43 @@ final class SettingsStore: ObservableObject {
     }
 
     /// User-defined menu-bar instances (menu-bar only; never affects the Dock).
-    static let menuBarInstancesDefaultsKey = "menuBarInstances.v1"
+    /// `v1` stays a `v1.12.0`-readable text projection; `v3` owns the complete
+    /// configuration, including ring instances and newer style fields.
+    static let menuBarInstancesDefaultsKey = MenuBarInstancesPersistence.legacyDefaultsKey
+    static let menuBarInstancesV3DefaultsKey = MenuBarInstancesPersistence.fullDefaultsKey
     @Published var menuBarInstances: MenuBarInstancesConfiguration = .empty {
         didSet {
-            if let data = try? JSONEncoder().encode(menuBarInstances) {
-                defaults.set(data, forKey: Self.menuBarInstancesDefaultsKey)
-            }
+            MenuBarInstancesPersistence.save(menuBarInstances, to: defaults)
+            pruneMenuBarGroups(against: menuBarInstances.instances)
         }
     }
 
     func updateMenuBarInstance(_ instance: MenuBarInstance) {
+        let previous = menuBarInstances.instances.first { $0.id == instance.id }
         var config = menuBarInstances
         if let index = config.instances.firstIndex(where: { $0.id == instance.id }) {
             config.instances[index] = instance
         } else {
             config.instances.append(instance)
         }
-        menuBarInstances = config.validated().config
+        let next = config.validated().config
+        guard next != menuBarInstances else { return }
+        menuBarInstances = next
+
+        let isNewOrdinaryInstance = previous == nil && instance.presetID == nil
+        let isFirstBuiltInEnable = instance.presetID != nil
+            && instance.isEnabled
+            && !(previous?.isEnabled ?? false)
+        guard isNewOrdinaryInstance || isFirstBuiltInEnable,
+              menuBarInstances.instances.contains(where: { $0.id == instance.id }),
+              menuBarGroups.group(containingInstance: instance.id) == nil,
+              !menuBarGroups.explicitlyIndependentInstanceIDs.contains(instance.id)
+        else { return }
+        if menuBarGroups.autoJoinDefaultGroup {
+            _ = setMenuBarInstanceGroup(instance.id, groupID: MenuBarGroup.defaultID)
+        } else {
+            _ = setMenuBarInstanceGroup(instance.id, groupID: nil)
+        }
     }
 
     func deleteMenuBarInstance(id: UUID) {
@@ -93,6 +113,295 @@ final class SettingsStore: ObservableObject {
         menuBarInstances = config.validated().config
     }
 
+    /// Merged menu-bar items (issue #454). Groups reference instances by id and
+    /// never own their configuration. Store mutations and imports normalize
+    /// against the live instance list so stale members cannot survive an
+    /// import or a replaced instance configuration.
+    @Published var menuBarGroups: MenuBarGroupsConfiguration = .empty {
+        didSet {
+            let normalized = normalizedMenuBarGroups(menuBarGroups)
+            guard normalized == menuBarGroups else {
+                menuBarGroups = normalized
+                return
+            }
+            MenuBarGroupsPersistence.save(menuBarGroups, to: defaults)
+        }
+    }
+
+    private var liveMenuBarInstanceIDs: Set<UUID> {
+        Set(menuBarInstances.instances.map(\.id))
+    }
+
+    private func normalizedMenuBarGroups(
+        _ config: MenuBarGroupsConfiguration
+    ) -> MenuBarGroupsConfiguration {
+        config.validated(liveInstanceIDs: liveMenuBarInstanceIDs).config
+    }
+
+    /// Appends an empty group and returns it. An empty group claims no status
+    /// item, so this never puts an invisible slot in the menu bar.
+    @discardableResult
+    func addMenuBarGroup(name: String? = nil) -> MenuBarGroup? {
+        var config = normalizedMenuBarGroups(menuBarGroups)
+        let customCount = config.groups.filter { $0.id != MenuBarGroup.defaultID }.count
+        guard customCount < MenuBarGroupsConfiguration.maximumGroups else { return nil }
+        let group = MenuBarGroup(name: name ?? "", members: [])
+        config.groups.append(group)
+        menuBarGroups = normalizedMenuBarGroups(config)
+        return menuBarGroups.group(id: group.id)
+    }
+
+    func updateMenuBarGroup(_ group: MenuBarGroup) {
+        var config = normalizedMenuBarGroups(menuBarGroups)
+        var updated = group
+        if updated.id == MenuBarGroup.defaultID {
+            updated.isEnabled = true
+        }
+        if let index = config.groups.firstIndex(where: { $0.id == updated.id }) {
+            config.groups[index] = updated
+        } else {
+            let customCount = config.groups.filter { $0.id != MenuBarGroup.defaultID }.count
+            guard customCount < MenuBarGroupsConfiguration.maximumGroups else { return }
+            config.groups.append(updated)
+        }
+        let next = normalizedMenuBarGroups(config)
+        guard next != menuBarGroups else { return }
+        menuBarGroups = next
+    }
+
+    /// Dissolving a group never touches its members: they simply become their
+    /// own explicitly independent status items again. The default group cannot
+    /// be deleted.
+    func deleteMenuBarGroup(id: UUID) {
+        guard id != MenuBarGroup.defaultID else { return }
+        var config = normalizedMenuBarGroups(menuBarGroups)
+        guard let index = config.groups.firstIndex(where: { $0.id == id }) else { return }
+        let removedInstanceIDs = config.groups[index].members.compactMap(\.instanceID)
+        config.groups.remove(at: index)
+        let liveIDs = liveMenuBarInstanceIDs
+        config.explicitlyIndependentInstanceIDs.formUnion(
+            removedInstanceIDs.filter { liveIDs.contains($0) }
+        )
+        let next = normalizedMenuBarGroups(config)
+        guard next != menuBarGroups else { return }
+        menuBarGroups = next
+    }
+
+    /// Assigns an instance to a group, or `nil` to make the standalone choice
+    /// explicit. Moving into any group clears an earlier standalone choice.
+    @discardableResult
+    func setMenuBarInstanceGroup(_ instanceID: UUID, groupID: UUID?) -> Bool {
+        var config = normalizedMenuBarGroups(menuBarGroups)
+        let result = applyMenuBarInstanceAssignment(
+            instanceID,
+            to: groupID,
+            in: &config
+        )
+        guard result.success else { return false }
+        let next = normalizedMenuBarGroups(config)
+        if next != menuBarGroups {
+            menuBarGroups = next
+        }
+        return true
+    }
+
+    /// Toggles automatic membership for newly created ordinary instances.
+    /// Choosing to add existing instances overrides earlier standalone marks
+    /// for ungrouped instances while leaving custom-group members untouched.
+    func setAutoJoinDefaultGroup(_ enabled: Bool, applyToExisting: Bool) {
+        var config = normalizedMenuBarGroups(menuBarGroups)
+        config.autoJoinDefaultGroup = enabled
+        config.hasPromptedForAutoJoin = true
+
+        if enabled, applyToExisting {
+            var grouped = config.groupedInstanceIDs
+            if let defaultIndex = config.groups.firstIndex(
+                where: { $0.id == MenuBarGroup.defaultID }
+            ) {
+                for instance in menuBarInstances.instances {
+                    guard !grouped.contains(instance.id) else { continue }
+                    guard config.groups[defaultIndex].members.count
+                        < MenuBarGroupsConfiguration.maximumDefaultMembers else {
+                        break
+                    }
+                    config.groups[defaultIndex].members.append(.instance(instance.id))
+                    config.explicitlyIndependentInstanceIDs.remove(instance.id)
+                    grouped.insert(instance.id)
+                }
+            }
+        } else if !enabled, applyToExisting,
+                  let defaultIndex = config.groups.firstIndex(
+                    where: { $0.id == MenuBarGroup.defaultID }
+                  ) {
+            let removedIDs = config.groups[defaultIndex].members.compactMap(\.instanceID)
+            config.groups[defaultIndex].members.removeAll { $0.instanceID != nil }
+            let liveIDs = liveMenuBarInstanceIDs
+            config.explicitlyIndependentInstanceIDs.formUnion(
+                removedIDs.filter { liveIDs.contains($0) }
+            )
+        }
+
+        let next = normalizedMenuBarGroups(config)
+        guard next != menuBarGroups else { return }
+        menuBarGroups = next
+    }
+
+    /// Reconciles instances that were added by a preset seeder after the
+    /// first-enable prompt. Ring icon presets and menu-bar presets share the
+    /// same instance store, so both kinds must be considered here.
+    func applyAutoJoinToUnassignedInstances() {
+        guard menuBarGroups.autoJoinDefaultGroup else { return }
+        var config = normalizedMenuBarGroups(menuBarGroups)
+        guard let defaultIndex = config.groups.firstIndex(where: { $0.id == MenuBarGroup.defaultID }) else { return }
+        var grouped = config.groupedInstanceIDs
+        var changed = false
+        for instance in menuBarInstances.instances {
+            guard !grouped.contains(instance.id),
+                  !config.explicitlyIndependentInstanceIDs.contains(instance.id),
+                  config.groups[defaultIndex].members.count < MenuBarGroupsConfiguration.maximumDefaultMembers else { break }
+            config.groups[defaultIndex].members.append(.instance(instance.id))
+            grouped.insert(instance.id)
+            changed = true
+        }
+        guard changed else { return }
+        menuBarGroups = normalizedMenuBarGroups(config)
+    }
+
+    /// Moves a member into `groupID` (at the end), taking it out of whatever
+    /// group it belonged to. A member can only ever be in one group. A full
+    /// target rejects the move without removing the member from its old group.
+    @discardableResult
+    func addMenuBarGroupMember(_ member: MenuBarGroupMember, to groupID: UUID) -> Bool {
+        if member == .mainIcon {
+            guard groupID == MenuBarGroup.defaultID else { return false }
+            var config = normalizedMenuBarGroups(menuBarGroups)
+            guard let index = config.groups.firstIndex(where: { $0.id == groupID }),
+                  !config.groups[index].members.contains(.mainIcon) else {
+                return false
+            }
+            config.groups[index].members.insert(.mainIcon, at: 0)
+            let next = normalizedMenuBarGroups(config)
+            guard next != menuBarGroups else { return false }
+            menuBarGroups = next
+            return true
+        }
+
+        guard let id = member.instanceID else { return false }
+        var config = normalizedMenuBarGroups(menuBarGroups)
+        let result = applyMenuBarInstanceAssignment(id, to: groupID, in: &config)
+        guard result.success, result.changed else { return false }
+        let next = normalizedMenuBarGroups(config)
+        guard next != menuBarGroups else { return false }
+        menuBarGroups = next
+        return true
+    }
+
+    /// Pulls an instance out of its group and records the standalone choice.
+    /// The main icon cannot leave the default group.
+    @discardableResult
+    func removeMenuBarGroupMember(_ member: MenuBarGroupMember) -> Bool {
+        guard let id = member.instanceID else { return false }
+        var config = normalizedMenuBarGroups(menuBarGroups)
+        let result = applyMenuBarInstanceAssignment(id, to: nil, in: &config)
+        guard result.success else { return false }
+        let next = normalizedMenuBarGroups(config)
+        if next != menuBarGroups {
+            menuBarGroups = next
+        }
+        return true
+    }
+
+    /// Drag-and-drop ordering: move `member` to `position` inside its group.
+    ///
+    /// `position` is the index of the row it was dropped on, counted before the
+    /// move; removing the source first shifts every later index down by one, so
+    /// a forward move subtracts one to land where the user dropped it.
+    func moveMenuBarGroupMember(
+        _ member: MenuBarGroupMember,
+        toPosition position: Int,
+        in groupID: UUID
+    ) {
+        var config = normalizedMenuBarGroups(menuBarGroups)
+        guard let index = config.groups.firstIndex(where: { $0.id == groupID }) else { return }
+        var members = config.groups[index].members
+        guard let source = members.firstIndex(of: member) else { return }
+        members.remove(at: source)
+        let target = source < position ? position - 1 : position
+        members.insert(member, at: min(max(0, target), members.count))
+        config.groups[index].members = members
+        let next = normalizedMenuBarGroups(config)
+        guard next != menuBarGroups else { return }
+        menuBarGroups = next
+    }
+
+    func moveMenuBarGroupMember(in groupID: UUID, from source: Int, to destination: Int) {
+        var config = normalizedMenuBarGroups(menuBarGroups)
+        guard let index = config.groups.firstIndex(where: { $0.id == groupID }),
+              config.groups[index].members.indices.contains(source) else { return }
+        let member = config.groups[index].members.remove(at: source)
+        let target = min(max(0, destination), config.groups[index].members.count)
+        config.groups[index].members.insert(member, at: target)
+        menuBarGroups = normalizedMenuBarGroups(config)
+    }
+
+    /// Removes members whose instance no longer exists. Called after an
+    /// instance is deleted or replaced so a group never holds a dangling id.
+    func pruneMenuBarGroups(against instances: [MenuBarInstance]) {
+        let liveIDs = Set(instances.map(\.id))
+        let next = menuBarGroups.validated(liveInstanceIDs: liveIDs).config
+        guard next != menuBarGroups else { return }
+        menuBarGroups = next
+    }
+
+    private func applyMenuBarInstanceAssignment(
+        _ instanceID: UUID,
+        to groupID: UUID?,
+        in config: inout MenuBarGroupsConfiguration
+    ) -> (success: Bool, changed: Bool) {
+        guard liveMenuBarInstanceIDs.contains(instanceID) else {
+            return (false, false)
+        }
+        let currentGroupID = config.groups.first {
+            $0.members.contains(.instance(instanceID))
+        }?.id
+
+        if let groupID {
+            guard let targetIndex = config.groups.firstIndex(where: { $0.id == groupID }) else {
+                return (false, false)
+            }
+            if currentGroupID == groupID {
+                let changed = config.explicitlyIndependentInstanceIDs.remove(instanceID) != nil
+                return (true, changed)
+            }
+            let target = config.groups[targetIndex]
+            let capacity = target.id == MenuBarGroup.defaultID
+                ? MenuBarGroupsConfiguration.maximumDefaultMembers
+                : MenuBarGroupsConfiguration.maximumMembersPerGroup
+            guard target.members.count < capacity else {
+                return (false, false)
+            }
+            for index in config.groups.indices {
+                config.groups[index].members.removeAll { $0 == .instance(instanceID) }
+            }
+            config.groups[targetIndex].members.append(.instance(instanceID))
+            config.explicitlyIndependentInstanceIDs.remove(instanceID)
+            return (true, true)
+        }
+
+        var changed = false
+        for index in config.groups.indices {
+            let before = config.groups[index].members.count
+            config.groups[index].members.removeAll { $0 == .instance(instanceID) }
+            if config.groups[index].members.count != before {
+                changed = true
+            }
+        }
+        if config.explicitlyIndependentInstanceIDs.insert(instanceID).inserted {
+            changed = true
+        }
+        return (true, changed)
+    }
+
     static let hasCompletedIconGuideOnboardingDefaultsKey = "hasCompletedIconGuideOnboarding.v1"
     static let hasSeenIconGuideDefaultsKey = "hasSeenIconGuide"
     static let sharesAnonymousAnalyticsDefaultsKey = "sharesAnonymousAnalytics"
@@ -103,6 +412,8 @@ final class SettingsStore: ObservableObject {
     static let iconSizeRange: ClosedRange<Double> = 16...36
     static let defaultIconSize: Double = 24
     static let iconSizeDefaultsKey = "menuBarIconSize"
+    static let defaultRingShape: IconRingShape = .circle
+    static let ringShapeDefaultsKey = "ringShape"
 
     static let batteryCriticalThresholdRange: ClosedRange<Double> = 0...100
     /// The battery level at which the automation (#246) switches Low Power Mode
@@ -154,6 +465,13 @@ final class SettingsStore: ObservableObject {
     /// corrupted default keeps the established grid.
     static let quickActionColumnsDefaultsKey = "quickActionColumns"
     static let quickActionTileHeightDefaultsKey = "quickActionTileHeight"
+    /// Whether the dark-mode quick action keeps the system's Automatic
+    /// appearance policy and only overrides the rendered theme temporarily
+    /// (#439), like Control Center.
+    static let appearanceToggleKeepsAutomaticDefaultsKey = "appearanceToggleKeepsAutomatic"
+    /// Whether cleaning the keyboard also swallows pointer input, so wiping the
+    /// trackpad cannot click or scroll anything (#449).
+    static let cleanKeyboardBlocksPointerDefaultsKey = "cleanKeyboardBlocksPointer"
     /// Records which quick-action migration ran. Version 2 introduces the full
     /// ordered list; a stored list is authoritative whatever the value is.
     static let quickActionConfigurationVersionDefaultsKey = "quickActionConfigurationVersion"
@@ -248,6 +566,9 @@ final class SettingsStore: ObservableObject {
     /// to `.systemIcon`, so the Apple Pinyin 简/繁 marker stays opt-in and a
     /// downgrade never changes the shipped icon behaviour.
     static let inputSourceMarkerStyleDefaultsKey = "inputSourceMarkerStyle"
+    /// Raw value of `InputSourceCaseDisplay`. Missing or unknown values decode
+    /// to `.follow`, keeping the #279 Caps Lock / Shift behaviour by default.
+    static let inputSourceCaseDisplayDefaultsKey = "inputSourceCaseDisplay"
     /// Raw value of `PanelBackgroundStyle`. Missing or unknown values derive
     /// from the running OS, and a stored `.liquidGlass` on macOS < 26 resolves
     /// to `.classicMaterial` so a downgrade never selects an unavailable
@@ -364,6 +685,7 @@ final class SettingsStore: ObservableObject {
     static let enabledHardwareRingSlotsDefaultsKey = "enabledHardwareRingSlotsV1"
     static let enabledHardwareSummaryMetricsDefaultsKey = "enabledHardwareSummaryMetricsV1"
     static let memoryRingDisplayModeDefaultsKey = "memoryRingDisplayModeV1"
+    static let includesPurgeableInMemoryUsedDefaultsKey = "includesPurgeableInMemoryUsed"
     static let ssdRingDisplayModeDefaultsKey = "ssdRingDisplayModeV1"
     static let hardwareRingSplitGapProgressDefaultsKey = "hardwareRingSplitGapProgress"
     static let hardwareSSDIncludeExternalInPercentDefaultsKey = "hardwareSSDIncludeExternalInPercentV1"
@@ -848,6 +1170,27 @@ final class SettingsStore: ObservableObject {
             defaults.set(
                 quickActionTileHeight.rawValue,
                 forKey: Self.quickActionTileHeightDefaultsKey
+            )
+        }
+    }
+    /// When on, the dark-mode quick action keeps the system's Automatic
+    /// appearance policy and only overrides the rendered theme temporarily
+    /// (#439). Off pins light/dark and turns Automatic off.
+    @Published var appearanceToggleKeepsAutomatic: Bool = false {
+        didSet {
+            defaults.set(
+                appearanceToggleKeepsAutomatic,
+                forKey: Self.appearanceToggleKeepsAutomaticDefaultsKey
+            )
+        }
+    }
+    /// When on, the keyboard-cleaning action also blocks the trackpad and
+    /// mouse so wiping the keyboard cannot click or scroll anything (#449).
+    @Published var cleanKeyboardBlocksPointer: Bool = false {
+        didSet {
+            defaults.set(
+                cleanKeyboardBlocksPointer,
+                forKey: Self.cleanKeyboardBlocksPointerDefaultsKey
             )
         }
     }
@@ -1352,6 +1695,18 @@ final class SettingsStore: ObservableObject {
         }
     }
 
+    /// How the English-layout input source draws its letter case: follow
+    /// Caps Lock / Shift (default), a fixed `A` / `a`, or off (no letter, and
+    /// no modifier observer). See `InputSourceCaseDisplay`.
+    @Published var inputSourceCaseDisplay: InputSourceCaseDisplay {
+        didSet {
+            defaults.set(
+                inputSourceCaseDisplay.rawValue,
+                forKey: Self.inputSourceCaseDisplayDefaultsKey
+            )
+        }
+    }
+
     @Published var prioritizesNetworkErrors: Bool {
         didSet {
             defaults.set(prioritizesNetworkErrors, forKey: Self.prioritizesNetworkErrorsDefaultsKey)
@@ -1394,10 +1749,7 @@ final class SettingsStore: ObservableObject {
     /// The colour role the volume footer uses for Bluetooth audio output.
     /// `nil` keeps the normal primary colour.
     var bluetoothVolumeColorRole: IconColorRole? {
-        switch bluetoothVolumeColor {
-        case .automatic: return nil
-        case let .custom(color): return .custom(color)
-        }
+        Self.iconColorRole(for: bluetoothVolumeColor)
     }
 
     @Published var showsBluetoothBatteryLevels: Bool {
@@ -2262,6 +2614,16 @@ final class SettingsStore: ObservableObject {
         didSet { defaults.set(memoryRingDisplayMode.rawValue, forKey: Self.memoryRingDisplayModeDefaultsKey) }
     }
 
+    /// Whether the "Memory Used" figure counts purgeable pages. Off (the
+    /// default) subtracts them so the number reads lower; on matches Activity
+    /// Monitor.
+    @Published var includesPurgeableInMemoryUsed: Bool = false {
+        didSet {
+            defaults.set(includesPurgeableInMemoryUsed,
+                         forKey: Self.includesPurgeableInMemoryUsedDefaultsKey)
+        }
+    }
+
     /// Whether the SSD ring reads as consumed or remaining (default consumed).
     @Published var ssdRingDisplayMode: RingValueDisplayMode {
         didSet { defaults.set(ssdRingDisplayMode.rawValue, forKey: Self.ssdRingDisplayModeDefaultsKey) }
@@ -2475,17 +2837,25 @@ final class SettingsStore: ObservableObject {
     /// The dot/arc style one bottom source draws with. Every source is
     /// independent; `.volume` keeps the original `volumeDisplayStyle` key.
     func bottomIndicatorStyle(for source: BottomIndicatorSource) -> VolumeDisplayStyle {
-        switch source {
-        case .volume, .hidden: return volumeDisplayStyle
-        case .wifi: return wifiBottomIndicatorStyle
-        case .battery: return batteryBottomIndicatorStyle
-        case .metric: return metricBottomIndicatorStyle
-        }
+        Self.iconBottomIndicatorStyle(
+            for: source,
+            volume: volumeDisplayStyle,
+            wifi: wifiBottomIndicatorStyle,
+            battery: batteryBottomIndicatorStyle,
+            metric: metricBottomIndicatorStyle
+        )
     }
 
     /// The dot/arc style the currently selected bottom source draws with.
     var effectiveBottomIndicatorStyle: VolumeDisplayStyle {
         bottomIndicatorStyle(for: bottomIndicatorSource)
+    }
+
+    @Published var ringShape: IconRingShape {
+        didSet {
+            guard ringShape != oldValue else { return }
+            defaults.set(ringShape.rawValue, forKey: Self.ringShapeDefaultsKey)
+        }
     }
 
     @Published var ringStrokeStyle: RingStrokeStyle {
@@ -3373,8 +3743,23 @@ final class SettingsStore: ObservableObject {
     }
 
     var isBatterySymbolSizeEnabled: Bool {
-        [batteryOnBatteryMarker, batteryChargingMarker, batteryConnectedMarker, batteryNoBatteryMarker]
-            .contains { $0 != .hidden }
+        Self.batterySymbolSizeIsEnabled(
+            onBattery: batteryOnBatteryMarker,
+            charging: batteryChargingMarker,
+            connected: batteryConnectedMarker,
+            noBattery: batteryNoBatteryMarker
+        )
+    }
+
+    /// The single rule behind `isBatterySymbolSizeEnabled`, shared with the
+    /// instance editors so both read the same answer from the layered fields.
+    static func batterySymbolSizeIsEnabled(
+        onBattery: BatteryTopMarker,
+        charging: BatteryTopMarker,
+        connected: BatteryTopMarker,
+        noBattery: BatteryTopMarker
+    ) -> Bool {
+        [onBattery, charging, connected, noBattery].contains { $0 != .hidden }
     }
 
     /// Re-reads the macOS charge limit into the full-ring level.
@@ -3631,6 +4016,7 @@ final class SettingsStore: ObservableObject {
             )
         }
         let storedIconSize = (defaults.object(forKey: Self.iconSizeDefaultsKey) as? NSNumber)?.doubleValue
+        let storedRingShape = defaults.string(forKey: Self.ringShapeDefaultsKey)
         let storedCriticalThreshold = (defaults.object(forKey: Self.batteryCriticalThresholdDefaultsKey) as? NSNumber)?.doubleValue
         let storedFullThreshold = (defaults.object(forKey: Self.batteryFullThresholdDefaultsKey) as? NSNumber)?.doubleValue
         let storedRestoreLimit = (defaults.object(
@@ -3772,6 +4158,7 @@ final class SettingsStore: ObservableObject {
             .flatMap(MenuBarRightClickAction.init(rawValue:))
             ?? .contextMenu
         self.iconSize = Self.clampedIconSize(storedIconSize ?? Self.defaultIconSize)
+        self.ringShape = storedRingShape.flatMap(IconRingShape.init(rawValue:)) ?? Self.defaultRingShape
         // #315 migration inputs: the old two booleans plus the connected choice.
         let legacyShowsPercentage = defaults.object(forKey: Self.showsBatteryPercentageDefaultsKey) as? Bool ?? true
         self.showsBatteryPowerFlow = defaults.object(forKey: Self.showsBatteryPowerFlowDefaultsKey) as? Bool ?? true
@@ -4037,6 +4424,12 @@ final class SettingsStore: ObservableObject {
         self.inputSourceMarkerStyle = storedMarkerStyle
             .flatMap(InputSourceMarkerStyle.init(rawValue:))
             ?? .systemIcon
+        let storedCaseDisplay = defaults.string(
+            forKey: Self.inputSourceCaseDisplayDefaultsKey
+        )
+        self.inputSourceCaseDisplay = storedCaseDisplay
+            .flatMap(InputSourceCaseDisplay.init(rawValue:))
+            ?? .follow
         let legacyPriorityKey: String? = switch source {
         case .inputSource: Self.prioritizesNetworkErrorsOverInputSourceDefaultsKey
         case .bluetoothDevice: Self.prioritizesNetworkErrorsOverBluetoothAudioDefaultsKey
@@ -4281,6 +4674,12 @@ final class SettingsStore: ObservableObject {
         self.quickActionTileHeight = storedQuickActionTileHeight
             .flatMap(QuickActionTileHeight.init(rawValue:))
             ?? .standard
+        self.appearanceToggleKeepsAutomatic = defaults.object(
+            forKey: Self.appearanceToggleKeepsAutomaticDefaultsKey
+        ) as? Bool ?? false
+        self.cleanKeyboardBlocksPointer = defaults.object(
+            forKey: Self.cleanKeyboardBlocksPointerDefaultsKey
+        ) as? Bool ?? false
         if storedQuickActionOrder != resolvedQuickActions.order.map(\.rawValue) {
             defaults.set(
                 resolvedQuickActions.order.map(\.rawValue),
@@ -4391,11 +4790,15 @@ final class SettingsStore: ObservableObject {
             // both resolve to the battery fallback now that "no fallback" is gone.
             self.airPodsRingFallback = .battery
         }
-        if let data = defaults.data(forKey: Self.menuBarInstancesDefaultsKey),
-           let decoded = try? JSONDecoder().decode(MenuBarInstancesConfiguration.self, from: data) {
-            self.menuBarInstances = decoded.validated().config
-        } else {
-            self.menuBarInstances = .empty
+        let loadedMenuBarInstances = MenuBarInstancesPersistence.load(from: defaults)
+        self.menuBarInstances = loadedMenuBarInstances
+        let storedMenuBarGroups = MenuBarGroupsPersistence.load(from: defaults)
+        let loadedMenuBarGroups = storedMenuBarGroups.validated(
+            liveInstanceIDs: Set(loadedMenuBarInstances.instances.map(\.id))
+        ).config
+        self.menuBarGroups = loadedMenuBarGroups
+        if loadedMenuBarGroups != storedMenuBarGroups {
+            MenuBarGroupsPersistence.save(loadedMenuBarGroups, to: defaults)
         }
         if let data = defaults.data(forKey: Self.hardwareRingConfigurationDefaultsKey),
            let decoded = try? JSONDecoder().decode(HardwareRingConfiguration.self, from: data) {
@@ -4553,6 +4956,8 @@ final class SettingsStore: ObservableObject {
             defaults.array(forKey: Self.enabledHardwareSummaryMetricsDefaultsKey) as? [String])
         self.memoryRingDisplayMode = MemoryRingDisplayMode(
             rawValue: defaults.string(forKey: Self.memoryRingDisplayModeDefaultsKey) ?? "") ?? .used
+        self.includesPurgeableInMemoryUsed =
+            defaults.object(forKey: Self.includesPurgeableInMemoryUsedDefaultsKey) as? Bool ?? false
         self.ssdRingDisplayMode = RingValueDisplayMode(
             rawValue: defaults.string(forKey: Self.ssdRingDisplayModeDefaultsKey) ?? "") ?? .used
         self.hardwareSpeedUnitStyle = SpeedUnitStyle(

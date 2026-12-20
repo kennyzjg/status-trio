@@ -20,8 +20,11 @@ Generated from `SettingsSemanticCatalog`. Do not edit by hand.
 | `icon.gpuRingCenterContent` | GPU 环中心内容 | `enumeration` | — | gpuRingCenterContentV1 |
 | `icon.hardwareDiskRingColor` | 硬件磁盘环颜色 | `color` | — | hardwareDiskRingColorV1 |
 | `icon.hardwareRingConfiguration` | 硬件外环配置 | `object` | — | hardwareRingConfigurationV1 |
+| `icon.inputSourceCaseDisplay` | 输入法大小写显示 | `enumeration` | — | inputSourceCaseDisplay |
 | `icon.inputSourceMarkerStyle` | 输入源标记样式 | `enumeration` | — | inputSourceMarkerStyle |
 | `icon.localPluginDirectories` | 本地图标插件目录 | `orderedList` | — | localIconPluginDirectories.v1 |
+| `icon.menuBarGroups.autoJoin` | 新实例自动加入默认分组 | `boolean` | false | menuBarGroups.v1 |
+| `icon.menuBarGroups.membership` | 所属分组 | `map` | — | menuBarGroups.v1 |
 | `icon.network.wifiIconForEthernet` | 以太网用 Wi-Fi 图标 | `boolean` | — | showsWiFiIconForEthernet |
 | `icon.network.wifiIconForHotspot` | 热点用 Wi-Fi 图标 | `boolean` | — | showsWiFiIconForHotspot |
 | `icon.network.wifiIconForInternetSharing` | 共享用 Wi-Fi 图标 | `boolean` | — | showsWiFiIconForInternetSharing |
@@ -35,5 +38,6 @@ Generated from `SettingsSemanticCatalog`. Do not edit by hand.
 | `icon.outerRing.hardware.topContent` | 硬件外环顶部标识 | `enumeration` | `automatic` | hardwareRingConfigurationV1 |
 | `icon.outerRing.source` | 外环来源 | `enumeration` | — | outerRingContent |
 | `icon.ring.monochromeCharging` | 单色充电环 | `boolean` | — | monochromeChargingRing |
+| `icon.ringShape` | 圆环形状 | `enumeration` | — | ringShape |
 | `icon.ringStrokeStyle` | 圆环描边粗细 | `enumeration` | — | ringStrokeStyle |
 | `icon.slotBindings` | 图标槽位绑定 | `object` | — | (virtual) |

@@ -28,6 +28,11 @@ struct QuickActionsCardView: View {
     /// The shared tile height (`SettingsStore.quickActionTileHeight`), the same
     /// at every column count.
     var tileHeight: QuickActionTileHeight = .standard
+    /// Keep the system's Automatic appearance policy when the dark-mode tile is
+    /// toggled (#439). Off pins an explicit light/dark choice.
+    var appearanceToggleKeepsAutomatic: Bool = true
+    /// Also swallow trackpad/mouse input while keyboard cleaning is on (#449).
+    var cleanKeyboardBlocksPointer: Bool = false
     /// Settings → Battery power-mode authorization and helper readiness, used
     /// to present (not hide) an action that cannot act right now.
     let controlsLowPowerMode: Bool
@@ -48,6 +53,9 @@ struct QuickActionsCardView: View {
             } else {
                 grid(now: Date())
             }
+            if showsAccessibilityHint {
+                accessibilityHint
+            }
             if let status = statusLine {
                 Text(status.text)
                     .font(.system(size: 10.5))
@@ -61,6 +69,15 @@ struct QuickActionsCardView: View {
             // (schedule, Control Center); re-read when the panel opens.
             appearance.refresh()
             nightShift.refresh()
+            // The Accessibility grant is changed in System Settings, outside
+            // the app, so the panel re-reads it every time it opens.
+            personal.refreshPermissions()
+        }
+        .onChange(of: actions) { updatedActions in
+            personal.quickActionsVisibilityChanged(updatedActions)
+        }
+        .onDisappear {
+            personal.quickActionsDidDisappear()
         }
     }
 
@@ -148,15 +165,19 @@ struct QuickActionsCardView: View {
         case .highPowerMode:
             toggleHighPower()
         case .appearanceMode:
-            appearance.toggle()
+            appearance.toggle(keepingAutomatic: appearanceToggleKeepsAutomatic)
         case .nightShift:
             nightShift.toggle()
         case .lockScreen:
             sessionActions.lockScreen()
         case .screenSaver:
             sessionActions.startScreenSaver()
-        case .cleanScreen:
-            personal.toggle(action, localization: localization)
+        case .cleanScreen, .cleanKeyboard:
+            personal.toggle(
+                action,
+                localization: localization,
+                blocksPointer: cleanKeyboardBlocksPointer
+            )
         }
     }
 
@@ -197,12 +218,37 @@ struct QuickActionsCardView: View {
 
     // MARK: - Status line
 
+    /// The keyboard filter needs the Accessibility grant. The hint stays up
+    /// while a shown action lacks it, with the only route that can restore it.
+    private var showsAccessibilityHint: Bool {
+        actions.contains(.cleanKeyboard) && !personal.accessibilityGranted
+    }
+
+    private var accessibilityHint: some View {
+        HStack(spacing: 6) {
+            Image(systemName: "exclamationmark.triangle.fill")
+                .foregroundStyle(.orange)
+            Text(localization.string(.personalPermission))
+            Spacer(minLength: 0)
+            Button(localization.string(.personalPermissionOpen)) {
+                AccessibilityPermission.openSettings()
+            }
+            .controlSize(.mini)
+        }
+        .font(.system(size: 10.5))
+        .fixedSize(horizontal: false, vertical: true)
+    }
+
     /// One compact line under the grid: a write error wins over the auto-off
     /// notice. Per-tile subtitles carry the per-action state, so this never
     /// grows into a paragraph.
     private var statusLine: (text: String, color: Color)? {
-        if let message = personal.message {
+        if let message = personal.message,
+           !(showsAccessibilityHint && message == .personalPermission) {
             return (localization.string(message), .secondary)
+        }
+        if control.lidProtectionLost {
+            return (localization.string(.quickActionsLidSleepProtectionLost), .red)
         }
         if let error = control.lastError {
             return (
@@ -293,31 +339,37 @@ private struct QuickActionTileView: View {
         .accessibilityLabel(Text(presentation.title))
         .accessibilityValue(Text(presentation.accessibilityValue))
         .accessibilityHint(Text(presentation.help))
-        .contextMenu {
-            if presentation.action.isTimed {
-                ForEach(SleepTimerDuration.allCases) { option in
-                    Button {
-                        onSelectDuration(option)
-                    } label: {
-                        if option == duration {
-                            Label(localizedDuration(option), systemImage: "checkmark")
-                        } else {
-                            Text(localizedDuration(option))
-                        }
-                    }
-                }
-            } else if presentation.action == .appearanceMode {
-                ForEach(SystemAppearanceMode.menuOrder) { option in
-                    Button {
-                        onSelectAppearanceMode(option)
-                    } label: {
-                        if option == appearanceMode {
-                            Label(localizedAppearanceMode(option), systemImage: "checkmark")
-                        } else {
-                            Text(localizedAppearanceMode(option))
-                        }
-                    }
-                }
+        .overlay { rightClickMenu }
+    }
+
+    /// A native menu opened by the AppKit overlay. SwiftUI's `.contextMenu`
+    /// rebuilds its bridged menu on every tile redraw, and a running countdown
+    /// redraws the grid every 15 seconds; rebuilding an open menu used to
+    /// middle-truncate its titles (#430). The overlay builds a fresh `NSMenu`
+    /// only when the user right-clicks, and nothing resizes it afterwards.
+    @ViewBuilder
+    private var rightClickMenu: some View {
+        if presentation.action.isTimed {
+            QuickActionRightClickMenu {
+                QuickActionContextMenu.makeMenu(
+                    commands: QuickActionContextMenu.durationCommands(
+                        current: duration,
+                        localization: localization,
+                        onSelect: onSelectDuration
+                    ),
+                    layoutDirection: localization.resolvedLanguage.nsLayoutDirection
+                )
+            }
+        } else if presentation.action == .appearanceMode {
+            QuickActionRightClickMenu {
+                QuickActionContextMenu.makeMenu(
+                    commands: QuickActionContextMenu.appearanceCommands(
+                        current: appearanceMode,
+                        localization: localization,
+                        onSelect: onSelectAppearanceMode
+                    ),
+                    layoutDirection: localization.resolvedLanguage.nsLayoutDirection
+                )
             }
         }
     }
@@ -408,18 +460,6 @@ private struct QuickActionTileView: View {
             }
         }
     }
-
-    private func localizedAppearanceMode(_ option: SystemAppearanceMode) -> String {
-        switch option {
-        case .light: localization.string(.quickActionsAppearanceLight)
-        case .dark: localization.string(.quickActionsAppearanceDark)
-        case .automatic: localization.string(.quickActionsAppearanceAutomatic)
-        }
-    }
-
-    private func localizedDuration(_ option: SleepTimerDuration) -> String {
-        localization.string(option.localizationKey)
-    }
 }
 
 // MARK: - Shared helpers
@@ -445,6 +485,7 @@ extension QuickActionID {
         case .lockScreen: .teal
         case .screenSaver: .purple
         case .cleanScreen: .teal
+        case .cleanKeyboard: .indigo
         }
     }
 }

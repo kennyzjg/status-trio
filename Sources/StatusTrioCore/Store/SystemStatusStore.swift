@@ -295,6 +295,7 @@ final class SystemStatusStore: ObservableObject {
     nonisolated(unsafe) private var systemSleepObserver: NSObjectProtocol?
     nonisolated(unsafe) private var displaySleepObserver: NSObjectProtocol?
     nonisolated(unsafe) private var displayWakeObserver: NSObjectProtocol?
+    nonisolated(unsafe) private var diskTopologyObservers: [NSObjectProtocol] = []
     /// A Low Power Mode change can leave the rest of the battery reading
     /// identical, so `BatteryMonitor`'s re-read publishes no new snapshot and
     /// the controllers would stay stale. This documented Foundation event
@@ -343,6 +344,10 @@ final class SystemStatusStore: ObservableObject {
     /// True while the display is asleep. The fallback poll skips its work then,
     /// because no menu bar or Dock tile is on screen to keep fresh.
     @Published private(set) var isDisplayAsleep = false
+    /// Bumped on every system wake. UI owners use it to re-materialize state
+    /// that macOS can leave stale across a full sleep, independent of the
+    /// display-sleep flag.
+    @Published private(set) var systemWakeGeneration: UInt64 = 0
     private var isSettingsVisible = false
     private var isBrightnessSettingsVisible = false
     private var isBluetoothMonitoringSuspendedForPower = false
@@ -481,6 +486,9 @@ final class SystemStatusStore: ObservableObject {
         if let displayWakeObserver {
             wakeNotificationCenter.removeObserver(displayWakeObserver)
         }
+        for observer in diskTopologyObservers {
+            wakeNotificationCenter.removeObserver(observer)
+        }
         if let powerStateObserver {
             NotificationCenter.default.removeObserver(powerStateObserver)
         }
@@ -506,6 +514,7 @@ final class SystemStatusStore: ObservableObject {
         ) { [weak self] _ in
             Task { @MainActor [weak self] in
                 guard let self else { return }
+                self.systemWakeGeneration &+= 1
                 // Either wake notification self-heals the flag: a wake cycle
                 // that delivers only this one must not leave the fallback poll
                 // disabled for the rest of the session. A dark or network wake
@@ -578,6 +587,10 @@ final class SystemStatusStore: ObservableObject {
                 guard let self else { return }
                 self.isDisplayAsleep = false
                 self.isApplicationEnergyDisplayAsleep = false
+                // System wake remains the primary path; a display wake can
+                // also resume collectors left parked by a missed system wake.
+                self.hardwareMetrics.wake(from: .display)
+                self.topApps.wake()
                 // A display wake also proves that the system is awake, even
                 // when its separate system-wake notification was missed.
                 self.isApplicationEnergySystemAsleep = false
@@ -593,6 +606,15 @@ final class SystemStatusStore: ObservableObject {
                 self.reconcileBluetoothDemand()
                 self.recoverAll()
                 self.refreshAll()
+            }
+        }
+
+        diskTopologyObservers = [NSWorkspace.didMountNotification, NSWorkspace.didUnmountNotification].map { name in
+            wakeNotificationCenter.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
+                Task { @MainActor [weak self] in
+                    guard let self, !self.hasStopped else { return }
+                    self.hardwareMetrics.diskTopologyDidChange()
+                }
             }
         }
 
@@ -784,10 +806,14 @@ final class SystemStatusStore: ObservableObject {
             wakeNotificationCenter.removeObserver(displayWakeObserver)
             self.displayWakeObserver = nil
         }
+        for observer in diskTopologyObservers {
+            wakeNotificationCenter.removeObserver(observer)
+        }
         if let powerStateObserver {
             NotificationCenter.default.removeObserver(powerStateObserver)
             self.powerStateObserver = nil
         }
+        diskTopologyObservers.removeAll()
         powerModeNotifications.stop()
         lowPowerMode.onSuccessfulWrite = nil
         highPowerMode.onSuccessfulWrite = nil
@@ -1377,6 +1403,7 @@ final class SystemStatusStore: ObservableObject {
             bluetoothDevices.setSystemSleeping(false)
             lowPowerMode.refresh()
             highPowerMode.refresh()
+            sleepControl.verifyLidStateIfActive()
         }
         mobileBattery.setSurfaceVisible(visible)
         updateAppleRefreshDemand()
@@ -1429,6 +1456,13 @@ final class SystemStatusStore: ObservableObject {
         guard !hasStopped, isBrightnessSettingsVisible != visible else { return }
         isBrightnessSettingsVisible = visible
         updateBrightnessDetailsVisibility()
+    }
+
+    /// Manual retry from the Brightness settings page: clear the cached failure
+    /// for one display and probe it again.
+    func retryBrightness(displayID: String) {
+        guard !hasStopped else { return }
+        brightnessMonitor.retry(displayID: displayID)
     }
 
     func activateWiFiPanel() {

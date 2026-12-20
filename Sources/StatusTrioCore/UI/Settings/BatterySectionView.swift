@@ -10,17 +10,33 @@ struct BatterySectionView: View {
     var chargeToFullNow: ChargeToFullNowController? = nil
     /// Legacy macOS 13-15 charge limit.
     var legacyChargeLimit: LegacyChargeLimitController? = nil
-    /// When non-`nil` the pane shows only that leaf subtopic beneath the Battery
-    /// category; `nil` keeps the original full-pane layout (used by tests and
-    /// by any caller that does not drive the two-level sidebar).
-    var subtopic: SettingsSubtopic? = nil
     @EnvironmentObject private var localization: Localization
     @ObservedObject private var helper: PrivilegedHelperManager = .shared
     @State private var showsCancelEnableConfirmation = false
     /// Only the battery value is read directly; folding its subscription in
     /// keeps volume and Wi-Fi publishes from re-rendering the whole pane.
     @State private var batterySlice: BatteryStatus?
+    /// The icon this page's shared battery groups edit. The battery page always
+    /// edits the main icon, so the box is built from the observed store and
+    /// cannot be injected.
+    @StateObject private var iconEditor: IconEditorContextBox
 
+    init(
+        store: SettingsStore,
+        statusStore: SystemStatusStore,
+        previewIsDark: Binding<Bool>,
+        chargeToFullNow: ChargeToFullNowController? = nil,
+        legacyChargeLimit: LegacyChargeLimitController? = nil
+    ) {
+        self.store = store
+        self.statusStore = statusStore
+        self._previewIsDark = previewIsDark
+        self.chargeToFullNow = chargeToFullNow
+        self.legacyChargeLimit = legacyChargeLimit
+        _iconEditor = StateObject(
+            wrappedValue: IconEditorContextBox(SettingsIconEditorContext(store: store))
+        )
+    }
 
     var body: some View {
         // Battery is a single pane now: icon appearance lives under App Icon,
@@ -67,20 +83,25 @@ struct BatterySectionView: View {
         }
         powerFlowGroup
         BatteryStatusColorsGroup(
-            store: store,
+            context: iconEditor,
             hasBattery: battery.isPresent && !store.isNoBatterySimulationActive
         )
         // #362: the top-marker choices mirror the App Icon page's group. Both
-        // bind the same SettingsStore fields, so editing either updates both.
+        // edit the same layered fields through the main icon's store-backed
+        // context, so editing either updates both.
         BatteryTopMarkersGroup(
-            store: store,
-            hasBattery: battery.isPresent && !store.isNoBatterySimulationActive
+            context: iconEditor,
+            hasBattery: battery.isPresent && !store.isNoBatterySimulationActive,
+            batteryTopSlotContent: $store.batteryTopSlotContent
         )
     }
 
     /// Quick show/hide of the battery module in the status panel.
     private var panelVisibilityGroup: some View {
-        SettingsGroup(localization.string(.settingsNetworkPanelGroup)) {
+        SettingsGroup(
+            localization.string(.settingsNetworkPanelGroup),
+            revealID: "battery.group.panel"
+        ) {
             SettingsToggleRow(
                 symbol: PopupSection.battery.systemImage,
                 tint: .green,
@@ -143,10 +164,13 @@ struct BatterySectionView: View {
         )
     }
 
-    /// "Charging" subtopic: the temporary full-charge action, its restore-limit
+    /// "Charging" group: the temporary full-charge action, its restore-limit
     /// control, and the explanatory note.
     private var chargeManagementGroup: some View {
-        SettingsGroup(localization.string(.settingsBatteryGroupCharging)) {
+        SettingsGroup(
+            localization.string(.settingsBatteryGroupCharging),
+            revealID: "battery.group.charging"
+        ) {
             chargeManagementContent
         }
     }
@@ -266,14 +290,20 @@ struct BatterySectionView: View {
 
     /// The privileged power-mode control and the low-battery automation.
     private var powerModesGroup: some View {
-        SettingsGroup(localization.string(.settingsBatteryGroupPowerModes)) {
+        SettingsGroup(
+            localization.string(.settingsBatteryGroupPowerModes),
+            revealID: "battery.group.powerModes"
+        ) {
             lowPowerModeGroup
         }
     }
 
     /// Power flow and energy rankings.
     private var powerFlowGroup: some View {
-        SettingsGroup(localization.string(.settingsBatteryGroupPower)) {
+        SettingsGroup(
+            localization.string(.settingsBatteryGroupPower),
+            revealID: "battery.group.powerFlow"
+        ) {
             powerFlowContent
         }
     }

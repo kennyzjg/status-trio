@@ -135,7 +135,9 @@ struct HardwareMetricRingOptions: Codable, Equatable, Hashable, Sendable {
             return .init(displayMinimum: 0, displayMaximum: 100, warningThreshold: 75, criticalThreshold: 90)
         case .gpuUsage, .memoryUsage:
             return .init(displayMinimum: 0, displayMaximum: 100, warningThreshold: 80, criticalThreshold: 95)
-        case .cpuTemperature, .gpuTemperature:
+        case .cpuTemperature:
+            return .init(displayMinimum: 30, displayMaximum: 100, warningThreshold: 75, criticalThreshold: 90)
+        case .gpuTemperature:
             return .init(displayMinimum: 30, displayMaximum: 100, warningThreshold: 85, criticalThreshold: 95)
         case .batteryTemperature:
             return .init(displayMinimum: 20, displayMaximum: 60, warningThreshold: 45, criticalThreshold: 55)
@@ -147,9 +149,11 @@ struct HardwareMetricRingOptions: Codable, Equatable, Hashable, Sendable {
             return .init(displayMinimum: 0, displayMaximum: 1000, warningThreshold: 0, criticalThreshold: 0)
         case .uploadSpeed:
             return .init(displayMinimum: 0, displayMaximum: 100, warningThreshold: 0, criticalThreshold: 0)
-        case .volume, .wifiSignal, .batteryLevel, .memoryPressure:
+        case .volume, .wifiSignal, .batteryLevel, .memoryPressure, .cpuFrequency:
             // Status-snapshot / status readings are plain percentages. There is
             // no higher-is-worse threshold for them, so the arc keeps its colour.
+            // CPU frequency is never drawn as an arc; it only carries the middle
+            // icon's numeric reading, so its range is inert.
             return .init(displayMinimum: 0, displayMaximum: 100, warningThreshold: 0, criticalThreshold: 0)
         }
     }
@@ -322,6 +326,7 @@ struct HardwareRingColorConfiguration: Codable, Equatable, Hashable, Sendable {
         case .volume: volumeColor
         case .wifiSignal: signalStrengthColor
         case .batteryLevel: batteryLevelColor
+        case .cpuFrequency: cpuColor
         }
     }
 
@@ -512,6 +517,7 @@ extension HardwareMonitorMetric {
         case .cpuTemperature, .gpuTemperature, .batteryTemperature, .fan: return false
         case .downloadSpeed, .uploadSpeed: return false
         case .volume, .wifiSignal, .batteryLevel: return true
+        case .cpuFrequency: return false
         }
     }
 }

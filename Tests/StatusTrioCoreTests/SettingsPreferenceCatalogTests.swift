@@ -4,6 +4,49 @@ import XCTest
 
 @MainActor
 final class SettingsPreferenceCatalogTests: XCTestCase {
+    func testMenuBarGroupPreferencesRoundTripWithoutRegrouping() {
+        withStore { source, _ in
+            let independent = MenuBarPreset.network.makeInstance()
+            let grouped = MenuBarPreset.cpuTemperature.makeInstance()
+            source.updateMenuBarInstance(independent)
+            source.setAutoJoinDefaultGroup(true, applyToExisting: false)
+            source.updateMenuBarInstance(grouped)
+            let snapshot = SettingsPreferenceCatalog.snapshot(source)
+            let prepared = SettingsPreferenceCatalog.prepare(snapshot)
+            XCTAssertTrue(prepared.warnings.isEmpty)
+            withStore { target, _ in
+                SettingsPreferenceCatalog.apply(prepared.values, to: target)
+                XCTAssertTrue(target.menuBarGroups.autoJoinDefaultGroup)
+                XCTAssertEqual(target.menuBarGroups.groups, source.menuBarGroups.groups)
+                XCTAssertTrue(target.menuBarGroups.groupedInstanceIDs.contains(grouped.id))
+                XCTAssertFalse(target.menuBarGroups.groupedInstanceIDs.contains(independent.id))
+            }
+        }
+    }
+
+    func testImportedIndependentInstanceJoinsOnlyWhenBulkAddIsChosen() {
+        withStore { source, _ in
+            let legacy = MenuBarPreset.network.makeInstance()
+            let independent = MenuBarPreset.cpuTemperature.makeInstance()
+            source.menuBarInstances = MenuBarInstancesConfiguration(instances: [legacy])
+            source.updateMenuBarInstance(independent)
+            let snapshot = SettingsPreferenceCatalog.snapshot(source)
+            withStore { target, _ in
+                SettingsPreferenceCatalog.apply(snapshot, to: target)
+                XCTAssertFalse(target.menuBarGroups.autoJoinDefaultGroup)
+                target.setAutoJoinDefaultGroup(true, applyToExisting: false)
+                target.applyAutoJoinToUnassignedInstances()
+                XCTAssertEqual(target.menuBarGroups.groupedInstanceIDs, [legacy.id])
+                target.setAutoJoinDefaultGroup(true, applyToExisting: true)
+                XCTAssertEqual(
+                    target.menuBarGroups.groupedInstanceIDs,
+                    [legacy.id, independent.id]
+                )
+                XCTAssertTrue(target.menuBarGroups.explicitlyIndependentInstanceIDs.isEmpty)
+            }
+        }
+    }
+
     func testSlotBindingsRoundTripIncludingAnUnknownExternalID() {
         withStore { source, _ in
             source.setIconSlotBinding(
@@ -46,6 +89,48 @@ final class SettingsPreferenceCatalogTests: XCTestCase {
         }
     }
 
+    func testAppearanceToggleKeepsAutomaticRoundTrips() {
+        withStore { source, defaults in
+            // Pinning an explicit theme stays the shipped default (#439).
+            XCTAssertFalse(source.appearanceToggleKeepsAutomatic)
+            XCTAssertEqual(
+                SettingsPreferenceCatalog.snapshot(source)["appearanceToggleKeepsAutomatic"],
+                .bool(false)
+            )
+            source.appearanceToggleKeepsAutomatic = true
+            XCTAssertEqual(
+                defaults.object(forKey: "appearanceToggleKeepsAutomatic") as? Bool,
+                true
+            )
+            let snapshot = SettingsPreferenceCatalog.snapshot(source)
+            withStore { target, _ in
+                SettingsPreferenceCatalog.apply(snapshot, to: target)
+                XCTAssertTrue(target.appearanceToggleKeepsAutomatic)
+            }
+        }
+    }
+
+    func testCleanKeyboardBlocksPointerRoundTrips() {
+        withStore { source, defaults in
+            // Blocking the pointer is opt-in: the shipped default keeps it free.
+            XCTAssertFalse(source.cleanKeyboardBlocksPointer)
+            XCTAssertEqual(
+                SettingsPreferenceCatalog.snapshot(source)["cleanKeyboardBlocksPointer"],
+                .bool(false)
+            )
+            source.cleanKeyboardBlocksPointer = true
+            XCTAssertEqual(
+                defaults.object(forKey: "cleanKeyboardBlocksPointer") as? Bool,
+                true
+            )
+            let snapshot = SettingsPreferenceCatalog.snapshot(source)
+            withStore { target, _ in
+                SettingsPreferenceCatalog.apply(snapshot, to: target)
+                XCTAssertTrue(target.cleanKeyboardBlocksPointer)
+            }
+        }
+    }
+
     func testSnapshotUsesAnExplicitPortableAllowlist() {
         withStore { store, defaults in
             defaults.set("private-value", forKey: "unrecognizedFutureSetting")
@@ -55,11 +140,13 @@ final class SettingsPreferenceCatalogTests: XCTestCase {
                 "statusTrioAppearance",
                 "panelLevelSliderColor", "panelLevelSliderMatchesBrightnessThickness",
                 "popupPanelScrollWheelAdjustsSliders",
-                "quickActionColumns", "quickActionTileHeight",
+                "quickActionColumns", "quickActionTileHeight", "appearanceToggleKeepsAutomatic",
+                "cleanKeyboardBlocksPointer",
                 "menuBarRightClickAction", "iconSize", "batteryOnBatteryMarker",
                 "batteryChargingMarker", "batteryConnectedMarker", "batteryNoBatteryMarker",
                 "showsBatteryPowerFlow", "showsBatteryPowerInfoBar", "showsHighEnergyApps",
                 "showsPanelDetailsAlongside", "showsPanelOnHover", "panelOpenAnimation",
+                "includesPurgeableInMemoryUsed",
                 "highEnergyAppsRefreshIntervalSeconds", "showsChargeToFullNowButton",
                 "showsBatteryPowerModeButtons",
                 "showsMenuBarChargingEffect", "showsDockChargingEffect", "showsChargingBoltHeartbeat",
@@ -71,20 +158,21 @@ final class SettingsPreferenceCatalogTests: XCTestCase {
                 "showsWiFiIconForEthernet", "showsWiFiIconForHotspot",
                 "showsWiFiIconForTemporaryConnection", "showsWiFiIconForInternetSharing",
                 "showsLocalIPAddress", "showsSpatialAudioControls", "showsConversationAwarenessControls",
-                "connectionCenterSource", "connectionCenterCustomIcon", "connectionCenterMetric", "inputSourceMarkerStyle", "prioritizesNetworkErrors",
+                "connectionCenterSource", "connectionCenterCustomIcon", "connectionCenterMetric", "inputSourceMarkerStyle", "inputSourceCaseDisplay", "prioritizesNetworkErrors",
                 "bluetoothIconColor", "usesBluetoothAudioVolumeColor", "bluetoothVolumeColor", "showsBluetoothBatteryLevels",
                 "showsWiFiPowerControl", "confirmsWiFiPowerOff", "showsBluetoothPowerControl",
                 "autoEnablesLowPowerMode", "autoDisablesLowPowerModeAtThreshold",
                 "showsAppleDevicesAndBattery",
                 "refreshesAppleBatteriesInBackground", "appleBatteryRefreshIntervalMinutes",
                 "showsBluetoothListeningMode", "bluetoothAudioIconChoiceRawValue", "wifiSymbolScale",
-                "volumeDisplayStyle", "ringStrokeStyle", "hardwareBackgroundHistoryEnabled", "hardwareCPUUsageRefreshSeconds", "hardwareGPUUsageRefreshSeconds", "hardwareMemoryRefreshSeconds", "hardwareNetworkRefreshSeconds", "hardwareTemperatureRefreshSeconds", "hardwareDiskRefreshSeconds", "hardwareCPUFrequencyRefreshSeconds", "hardwareDiskCapacityRefreshSeconds", "hardwareTopAppsRefreshSeconds", "hardwareUIRefreshIntervalSeconds", "hardwareCPUUsageForegroundRefreshSeconds", "hardwareCPUUsageBackgroundRefreshSeconds", "hardwareCPUFrequencyForegroundRefreshSeconds", "hardwareCPUFrequencyBackgroundRefreshSeconds", "hardwareGPUUsageForegroundRefreshSeconds", "hardwareGPUUsageBackgroundRefreshSeconds", "hardwareMemoryForegroundRefreshSeconds", "hardwareMemoryBackgroundRefreshSeconds", "hardwareNetworkForegroundRefreshSeconds", "hardwareNetworkBackgroundRefreshSeconds", "hardwareDiskForegroundRefreshSeconds", "hardwareDiskBackgroundRefreshSeconds", "hardwareDiskCapacityForegroundRefreshSeconds", "hardwareDiskCapacityBackgroundRefreshSeconds", "hardwareTemperatureForegroundRefreshSeconds", "hardwareTemperatureBackgroundRefreshSeconds", "hardwareFanForegroundRefreshSeconds", "hardwareFanBackgroundRefreshSeconds", "hardwareHistoryWindowMinutes", "hardwareDownloadCapMbps", "hardwareUploadCapMbps", "hardwareSpeedUnitStyle", "hardwareTemperatureUnitStyle", "hardwareNetworkChartFixedScale", "showsHardwareRings", "showsHardwareSummaryRow", "showsHardwareTopApps", "enabledHardwareRingSlots", "enabledHardwareSummaryMetrics", "memoryRingDisplayMode", "ssdRingDisplayMode", "hardwareRingSplitGapProgress", "hardwareTemperatureMonitoringEnabled", "cpuRingCenterContent", "gpuRingCenterContent", "refreshIntervalOnBatterySeconds",
+                "volumeDisplayStyle", "ringShape", "ringStrokeStyle", "hardwareBackgroundHistoryEnabled", "hardwareCPUUsageRefreshSeconds", "hardwareGPUUsageRefreshSeconds", "hardwareMemoryRefreshSeconds", "hardwareNetworkRefreshSeconds", "hardwareTemperatureRefreshSeconds", "hardwareDiskRefreshSeconds", "hardwareCPUFrequencyRefreshSeconds", "hardwareDiskCapacityRefreshSeconds", "hardwareTopAppsRefreshSeconds", "hardwareUIRefreshIntervalSeconds", "hardwareCPUUsageForegroundRefreshSeconds", "hardwareCPUUsageBackgroundRefreshSeconds", "hardwareCPUFrequencyForegroundRefreshSeconds", "hardwareCPUFrequencyBackgroundRefreshSeconds", "hardwareGPUUsageForegroundRefreshSeconds", "hardwareGPUUsageBackgroundRefreshSeconds", "hardwareMemoryForegroundRefreshSeconds", "hardwareMemoryBackgroundRefreshSeconds", "hardwareNetworkForegroundRefreshSeconds", "hardwareNetworkBackgroundRefreshSeconds", "hardwareDiskForegroundRefreshSeconds", "hardwareDiskBackgroundRefreshSeconds", "hardwareDiskCapacityForegroundRefreshSeconds", "hardwareDiskCapacityBackgroundRefreshSeconds", "hardwareTemperatureForegroundRefreshSeconds", "hardwareTemperatureBackgroundRefreshSeconds", "hardwareFanForegroundRefreshSeconds", "hardwareFanBackgroundRefreshSeconds", "hardwareHistoryWindowMinutes", "hardwareDownloadCapMbps", "hardwareUploadCapMbps", "hardwareSpeedUnitStyle", "hardwareTemperatureUnitStyle", "hardwareNetworkChartFixedScale", "showsHardwareRings", "showsHardwareSummaryRow", "showsHardwareTopApps", "enabledHardwareRingSlots", "enabledHardwareSummaryMetrics", "memoryRingDisplayMode", "ssdRingDisplayMode", "hardwareRingSplitGapProgress", "hardwareTemperatureMonitoringEnabled", "cpuRingCenterContent", "gpuRingCenterContent", "refreshIntervalOnBatterySeconds",
                 "refreshIntervalOnPowerSeconds", "maxVisibleOutputDevices", "alwaysShowsAllOutputDevices",
                 "maxVisibleInputDevices", "alwaysShowsAllInputDevices", "showsBluetoothDeviceList",
                 "maxVisibleBluetoothDevices", "hidesGhostBluetoothDevices", "popupSectionOrder",
                 "enabledPopupSections", "useBetterDisplayCombinedBrightness",
                 "popupPanelScrollAdjustsVolume", "returnsToSummaryOnOpen",
                 "popupVolumeNaturalScrolling", "popupVolumeScrollFeedbackOverride", "popupScrollWheelStepPercent", "menuBarInstances",
+                "menuBarGroups",
                 "showsLegacyChargeToFullButton", "legacySleepPolicy"
             ]
             XCTAssertEqual(Set(snapshot.keys), expected)

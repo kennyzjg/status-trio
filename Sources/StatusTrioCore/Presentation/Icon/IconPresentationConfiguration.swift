@@ -3,6 +3,9 @@ struct IconPresentationConfiguration: Equatable, Sendable {
     let connection: ConnectionIconOptions
     let volume: VolumeIconOptions
     let bluetooth: BluetoothAudioIconOptions
+    /// Main-icon ring outline. Runtime-only (like the bottom indicator source),
+    /// so it never rewrites the persisted V1 designer payload.
+    var iconShape: IconRingShape = .circle
 
     static let standard = Self(
         battery: .standard,
@@ -46,6 +49,9 @@ struct IconPresentationRuntimeOptions: Equatable, Sendable {
     /// Runtime-only like `bottomIndicatorSource`: the V1 schema has no field
     /// for it, so without this the V1 projection would reset it to automatic.
     var batteryTopSlotContent: BatteryTopSlotContent = .automatic
+    /// The outer ring's outline. Runtime-only for the same reason: the shape is
+    /// a main-branch setting with no V1 designer field.
+    var iconShape: IconRingShape = .circle
 
     func applying(to configuration: IconPresentationConfiguration) -> IconPresentationConfiguration {
         let battery = configuration.battery
@@ -94,7 +100,8 @@ struct IconPresentationRuntimeOptions: Equatable, Sendable {
                 networkIconSymbolOverride: bluetooth.networkIconSymbolOverride,
                 iconChoice: bluetoothAudioIconChoice,
                 volumeColorRole: bluetoothVolumeColorRole ?? bluetooth.volumeColorRole
-            )
+            ),
+            iconShape: iconShape
         )
     }
 }

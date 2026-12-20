@@ -34,7 +34,8 @@ enum IconPresentationMapper {
                 options: configuration.battery,
                 closesRing: closesRing,
                 chargingStatusCenter: chargingStatusCenter,
-                topSlot: topSlotState(inputs: inputs, options: configuration.battery, now: now)
+                topSlot: topSlotState(inputs: inputs, options: configuration.battery, now: now),
+                shape: configuration.iconShape
             ),
             center: centerState(inputs: inputs, configuration: configuration, now: now),
             footer: footerState(inputs: inputs, configuration: configuration),
@@ -96,7 +97,8 @@ enum IconPresentationMapper {
         options: BatteryIconOptions,
         closesRing: Bool,
         chargingStatusCenter: Bool,
-        topSlot: TopSlotState
+        topSlot: TopSlotState,
+        shape: IconRingShape
     ) -> OuterRingState? {
         // A Mac with no battery has no real level, so its ring is a full
         // decorative circle that never shows the placeholder 100%. Its colour
@@ -191,7 +193,8 @@ enum IconPresentationMapper {
             strokeScale: options.ringStrokeScale,
             // `.split` only has meaning while a top gap consumes progress, so a
             // closed ring keeps the historical 0–100% arc.
-            gapProgressMode: centerClosesRing || !options.splitGapProgress ? .absorbed : .split
+            gapProgressMode: centerClosesRing || !options.splitGapProgress ? .absorbed : .split,
+            shape: shape
         )
     }
 

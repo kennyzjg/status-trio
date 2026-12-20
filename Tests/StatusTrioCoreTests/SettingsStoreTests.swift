@@ -117,6 +117,23 @@ final class SettingsStoreTests: XCTestCase {
         XCTAssertEqual(SettingsStore(defaults: suite.defaults).inputSourceMarkerStyle, .systemIcon)
     }
 
+    func testInputSourceCaseDisplayDefaultsToFollowAndPersists() {
+        let suite = makeSuite()
+        defer { clear(suite) }
+
+        let first = SettingsStore(defaults: suite.defaults)
+        XCTAssertEqual(first.inputSourceCaseDisplay, .follow)
+
+        first.inputSourceCaseDisplay = .uppercase
+        let reopened = SettingsStore(defaults: suite.defaults)
+        XCTAssertEqual(reopened.inputSourceCaseDisplay, .uppercase)
+
+        // Missing or unknown stored raw values keep the historical follow
+        // behaviour instead of silently turning the letter off.
+        suite.defaults.set("some-future-case", forKey: SettingsStore.inputSourceCaseDisplayDefaultsKey)
+        XCTAssertEqual(SettingsStore(defaults: suite.defaults).inputSourceCaseDisplay, .follow)
+    }
+
     func testRefreshIntervalDefaultsAndRange() {
         let store = SettingsStore(defaults: makeSuite().defaults)
 
@@ -2077,6 +2094,34 @@ final class SettingsStoreTests: XCTestCase {
         XCTAssertEqual(second.ringStrokeStyle, .bold)
         XCTAssertEqual(second.batteryIconOptions.ringStrokeScale, RingStrokeStyle.bold.scale)
         XCTAssertEqual(second.volumeIconOptions.ringStrokeScale, RingStrokeStyle.bold.scale)
+    }
+
+    func testRingShapeDefaultsToCircle() {
+        let store = SettingsStore(defaults: makeSuite().defaults)
+        XCTAssertEqual(store.ringShape, .circle)
+        XCTAssertEqual(store.iconRuntimePresentationOptions.iconShape, .circle)
+    }
+
+    func testRingShapePersistsAndReachesTheRuntimeOptions() {
+        let suite = makeSuite()
+        defer { clear(suite) }
+
+        let first = SettingsStore(defaults: suite.defaults)
+        first.ringShape = .roundedSquare
+        XCTAssertEqual(first.iconRuntimePresentationOptions.iconShape, .roundedSquare)
+
+        let second = SettingsStore(defaults: suite.defaults)
+        XCTAssertEqual(second.ringShape, .roundedSquare)
+        XCTAssertEqual(second.iconRuntimePresentationOptions.iconShape, .roundedSquare)
+    }
+
+    func testUnknownRingShapeFallsBackToCircle() {
+        let suite = makeSuite()
+        defer { clear(suite) }
+        suite.defaults.set("hexagon", forKey: SettingsStore.ringShapeDefaultsKey)
+
+        let store = SettingsStore(defaults: suite.defaults)
+        XCTAssertEqual(store.ringShape, .circle)
     }
 
     func testUnknownRingStrokeStyleFallsBackToRegular() {

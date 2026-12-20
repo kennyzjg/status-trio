@@ -138,9 +138,20 @@ final class StatusPanelViewModel: ObservableObject {
         }
     }
     @Published private(set) var detailPresentation: StatusPanelDetailPresentation = .inline
-    /// A menu-bar instance opened a hardware detail as its whole panel. The
-    /// page fills the primary popover, hides the summary/footer and the header.
-    @Published private(set) var isInstanceDetailOnly = false
+    /// How a menu-bar instance opened this presentation, if it did. Nil for
+    /// the main icon and for ordinary panel use.
+    ///
+    /// `.detailOnly` keeps the historical behavior (the detail owns the panel,
+    /// the summary and footer are hidden). `.withSummary` keeps the summary in
+    /// the main window and hosts the detail beside it.
+    @Published private(set) var instancePanelMode: InstancePanelMode?
+
+    var isInstanceDetailOnly: Bool { instancePanelMode == .detailOnly }
+
+    /// A menu-bar instance asked for the summary plus its detail, so the
+    /// attached detail window is required even when the global alongside
+    /// preference is off. Geometry can still fall back to an inline detail.
+    var requiresAlongsideDetail: Bool { instancePanelMode == .withSummary }
 
     /// Called after `route` commits a new value, before the next render pass.
     /// The window owner places the attached detail from here; reading route
@@ -178,6 +189,18 @@ final class StatusPanelViewModel: ObservableObject {
     /// Persisted per-list layout, shared with the views so a reopened panel can
     /// reserve last time's height while the lists re-read their rows.
     let layoutSnapshots: PanelListLayoutSnapshotStore
+    /// The last collapsed height SwiftUI actually laid out for each output row,
+    /// keyed by row identity and tagged with the layout it was measured for.
+    /// Filled from `OutputDeviceRowHeightKey`, so the reopen snapshot records
+    /// the real fallback layout (inline AirPods groups, a wrapped unavailable
+    /// caption) instead of a mapper-only estimate, and a layout change retires
+    /// the old value instead of preferring it forever.
+    private var measuredOutputRowHeights: [PanelAudioDeviceID: MeasuredOutputRowHeight] = [:]
+
+    private struct MeasuredOutputRowHeight: Equatable {
+        let height: CGFloat
+        let signature: OutputDeviceRowLayoutSignature
+    }
     private let localization: Localization
     private let inputSourceController: InputSourceController
     /// Created on first use, so a panel that never shows Weather never builds
@@ -227,6 +250,8 @@ final class StatusPanelViewModel: ObservableObject {
     @Published private(set) var enabledHardwareSummaryMetrics: Set<HardwareSummaryMetric>
     /// Unit style for network/disk rates in the summary row and the menu bar.
     @Published private(set) var hardwareSpeedUnitStyle: SpeedUnitStyle
+    /// Unit style for the CPU/GPU ring-centre temperatures ("61°" / "61°C").
+    @Published private(set) var hardwareTemperatureUnitStyle: TemperatureUnitStyle
     /// Whether the RAM ring reads as consumed/remaining/pressure; SSD stays used/remaining.
     @Published private(set) var memoryRingDisplayMode: MemoryRingDisplayMode
     @Published private(set) var ssdRingDisplayMode: RingValueDisplayMode
@@ -328,6 +353,7 @@ final class StatusPanelViewModel: ObservableObject {
         enabledHardwareRingSlots = settings.enabledHardwareRingSlots
         enabledHardwareSummaryMetrics = settings.enabledHardwareSummaryMetrics
         hardwareSpeedUnitStyle = settings.hardwareSpeedUnitStyle
+        hardwareTemperatureUnitStyle = settings.hardwareRingConfiguration.temperatureUnitStyle
         memoryRingDisplayMode = settings.memoryRingDisplayMode
         ssdRingDisplayMode = settings.ssdRingDisplayMode
         cpuRingCenterContent = settings.cpuRingCenterContent
@@ -595,11 +621,23 @@ final class StatusPanelViewModel: ObservableObject {
             }
             .store(in: &cancellables)
 
+        settings.$hardwareRingConfiguration
+            .map(\.temperatureUnitStyle)
+            .removeDuplicates()
+            .sink { [weak self] style in
+                guard let self, self.hardwareTemperatureUnitStyle != style else { return }
+                self.hardwareTemperatureUnitStyle = style
+            }
+            .store(in: &cancellables)
+
         settings.$memoryRingDisplayMode
             .removeDuplicates()
             .sink { [weak self] mode in
                 guard let self, self.memoryRingDisplayMode != mode else { return }
                 self.memoryRingDisplayMode = mode
+                // Pressure mode is the only RAM ring mode that samples the
+                // pressure reading, so the demand set changes with the mode.
+                self.scheduleHardwareDemandRecompute()
             }
             .store(in: &cancellables)
 
@@ -857,15 +895,24 @@ final class StatusPanelViewModel: ObservableObject {
         transition(to: .hardwareDetail(kind))
     }
 
+    /// A detail opened directly by a neighbouring instance is not navigation
+    /// inside the main panel. Keep manually chosen main-panel routes intact.
+    func prepareForGroupedMainIcon() {
+        guard instancePanelMode != nil else { return }
+        setInstancePanelMode(nil)
+        showSummaryPage()
+    }
+
     func showSummaryPage() {
         closeCurrentPage()
     }
 
-    /// Switches where the selected detail page is shown without closing it.
-    func setInstanceDetailOnly(_ enabled: Bool) {
-        guard isInstanceDetailOnly != enabled else { return }
-        isInstanceDetailOnly = enabled
-        if enabled { setDetailPresentation(.inline) }
+    /// Records how a menu-bar instance opened the panel and, for the
+    /// detail-only mode, forces the detail inline exactly as before.
+    func setInstancePanelMode(_ mode: InstancePanelMode?) {
+        guard instancePanelMode != mode else { return }
+        instancePanelMode = mode
+        if mode == .detailOnly { setDetailPresentation(.inline) }
     }
 
     func setDetailPresentation(_ presentation: StatusPanelDetailPresentation) {
@@ -1284,7 +1331,7 @@ final class StatusPanelViewModel: ObservableObject {
         // Instance deep links intentionally open a hardware page even when the
         // summary's hardware module is hidden; still register the detail demand
         // so that page is live rather than blank.
-        let detailAllowed = sectionOn || (isInstanceDetailOnly && detailKind != nil)
+        let detailAllowed = sectionOn || (instancePanelMode != nil && detailKind != nil)
         let summaryVisible = popoverOpen && sectionOn && isSummaryVisible
         let detailVisible = popoverOpen && detailAllowed && detailKind != nil
         // Only the visible detail page pays for its structured payload and the
@@ -1304,7 +1351,8 @@ final class StatusPanelViewModel: ObservableObject {
             showsCPUFrequency: showsHardwareRings
                 && enabledHardwareRingSlots.contains(.cpu)
                 && (cpuRingCenterContent == .frequency
-                    || !settings.hardwareTemperatureMonitoringEnabled)
+                    || !settings.hardwareTemperatureMonitoringEnabled),
+            memoryRingDisplayMode: memoryRingDisplayMode
         )
         let metrics = HardwareMetricDemandResolver.panelMetrics(
             summary: summaryVisible ? summary : nil,
@@ -1325,7 +1373,7 @@ final class StatusPanelViewModel: ObservableObject {
 
     private func updatePowerSamplingDemand(showsPowerInfoBar: Bool? = nil) {
         let panelVisible = isStarted && (visiblePopupSections.contains(.battery)
-            || (isInstanceDetailOnly && route == .battery))
+            || (instancePanelMode != nil && route == .battery))
         if panelVisible {
             store.powerSampling.begin(.panel)
         } else {
@@ -1710,6 +1758,11 @@ final class StatusPanelViewModel: ObservableObject {
         guard route != .summary else { return }
         endCurrentPageActions()
         route = .summary
+        // Returning to the summary ends the instance's alongside deep link;
+        // later card clicks are ordinary panel navigation again. Detail-only
+        // has no summary to return to, so it keeps its mode until the panel
+        // closes.
+        if instancePanelMode == .withSummary { instancePanelMode = nil }
         updateHardwareMetricsDemand()
     }
 
@@ -1735,7 +1788,7 @@ final class StatusPanelViewModel: ObservableObject {
         // the matching summary module is hidden. `show*Page(fromMenuBarInstance:)`
         // already accepts that entry; this keeps the open route consistent with
         // it. Data availability (battery present, wired connected) still applies.
-        let instanceDeepLink = isInstanceDetailOnly && self.route == route
+        let instanceDeepLink = instancePanelMode != nil && self.route == route
         switch route {
         case .summary:
             return true
@@ -1902,13 +1955,98 @@ final class StatusPanelViewModel: ObservableObject {
             listeningModeTaskID = state.listeningModeTaskID
         }
         guard volumeControl.update(state) else { return }
+        guard !state.rows.isEmpty else {
+            // The list is gone: the persisted reopen snapshot stays valid, but
+            // no in-memory measurement may survive to be applied to a later
+            // list under a recycled identity.
+            measuredOutputRowHeights.removeAll()
+            return
+        }
         // Once real rows are back, remember the collapsed layout so the next
         // open can reserve its height, and mark the section as loaded so it stops
         // asking for the skeleton.
-        guard !state.rows.isEmpty else { return }
         volumeDeviceRowsLoaded = true
+        saveVolumeLayoutSnapshot(state)
+    }
+
+    /// Records the collapsed heights SwiftUI laid out for the output rows.
+    ///
+    /// A report is accepted only when its layout signature still matches the
+    /// row's current one: a late report from a skeleton, an inline fallback or
+    /// a previous caption must not overwrite the height of the layout now on
+    /// screen. Entries for rows that disappeared, or whose layout changed, are
+    /// retired here as well as on every volume publish, so cleanup never hangs
+    /// on a SwiftUI callback alone.
+    func recordOutputRowHeights(_ reports: [PanelAudioDeviceID: OutputDeviceRowHeightReport]) {
+        guard !reports.isEmpty else { return }
+        let state = volumeControl.volume
+        guard !state.rows.isEmpty else {
+            measuredOutputRowHeights.removeAll()
+            return
+        }
+        let expected = retireStaleMeasurements(for: state.rows)
+        for (key, report) in reports {
+            guard let signature = expected[key],
+                  report.signature == signature,
+                  report.height.isFinite, report.height > 0 else { continue }
+            measuredOutputRowHeights[key] = MeasuredOutputRowHeight(
+                height: report.height,
+                signature: signature
+            )
+        }
+        saveVolumeLayoutSnapshot(state)
+    }
+
+    /// Drops every cached measurement whose row disappeared or whose layout
+    /// changed since it was measured, and returns the signatures the current
+    /// rows would report now.
+    ///
+    /// This runs on every volume publish as well as on every SwiftUI report, so
+    /// invalidation never depends on a preference callback alone.
+    private func retireStaleMeasurements(
+        for rows: [PanelAudioDeviceRow]
+    ) -> [PanelAudioDeviceID: OutputDeviceRowLayoutSignature] {
+        let expected = expectedLayoutSignatures(for: rows)
+        measuredOutputRowHeights = measuredOutputRowHeights.filter { key, entry in
+            expected[key] == entry.signature
+        }
+        return expected
+    }
+
+    /// The layout signature each row would report right now. The row measures at
+    /// its real width; the panel is a fixed 330-point surface with a 14-point
+    /// inset, so the model side uses the same content width. A mismatch only
+    /// drops the measurement (the estimate still draws), never a wrong height.
+    private func expectedLayoutSignatures(
+        for rows: [PanelAudioDeviceRow]
+    ) -> [PanelAudioDeviceID: OutputDeviceRowLayoutSignature] {
+        let language = localization.resolvedLanguage.rawValue
+        let boldText = statusPanelBoldTextEnabled
+        return Dictionary(uniqueKeysWithValues: rows.map { row in
+            (row.key, OutputDeviceRowLayoutSignature.resolve(
+                for: row,
+                width: VolumeDeviceRowMetrics.contentWidth,
+                language: language,
+                boldText: boldText
+            ))
+        })
+    }
+
+    private func saveVolumeLayoutSnapshot(_ state: VolumePanelState) {
+        guard !state.rows.isEmpty else {
+            // The list is gone: the persisted reopen snapshot stays valid, but
+            // no in-memory measurement may survive to be applied to a later
+            // list under a recycled identity.
+            measuredOutputRowHeights.removeAll()
+            return
+        }
+        _ = retireStaleMeasurements(for: state.rows)
+        let measured = measuredOutputRowHeights.mapValues(\.height)
         let snapshot = PanelListLayoutSnapshot(
-            rowHeights: VolumeDeviceRowMetrics.rowHeights(for: state.visibleRows(expanded: false)),
+            rowHeights: VolumeDeviceRowMetrics.rowHeights(
+                for: state.visibleRows(expanded: false),
+                measured: measured
+            ),
             hasExpansionButton: state.hasHiddenRows,
             showsDeviceList: state.showsDeviceList
         )

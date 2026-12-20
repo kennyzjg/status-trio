@@ -77,6 +77,7 @@ final class CoreSettingsProvider: SettingsStateProvider {
         "general.menuBarRightClickAction",
         "hardware.history.backgroundEnabled",
         "hardware.history.windowMinutes",
+        "hardware.memory.includePurgeable",
         "hardware.metricBottomIndicatorStyle",
         "hardware.network.downloadCapMbps",
         "hardware.network.uploadCapMbps",
@@ -132,6 +133,7 @@ final class CoreSettingsProvider: SettingsStateProvider {
         "icon.footer.source",
         "icon.gpuRingCenterContent",
         "icon.inputSourceMarkerStyle",
+        "icon.inputSourceCaseDisplay",
         "icon.localPluginDirectories",
         "icon.network.wifiIconForEthernet",
         "icon.network.wifiIconForHotspot",
@@ -143,8 +145,10 @@ final class CoreSettingsProvider: SettingsStateProvider {
         "icon.outerRing.hardware.secondaryMetric",
         "icon.outerRing.hardware.topContent",
         "icon.outerRing.hardware.splitGapProgress",
+        "icon.menuBarGroups.autoJoin",
         "icon.outerRing.source",
         "icon.ring.monochromeCharging",
+        "icon.ringShape",
         "icon.ringStrokeStyle",
         "keepAwake.allowLidSleepOnBattery",
         "keepAwake.autoDisableOnLowBattery",
@@ -169,7 +173,9 @@ final class CoreSettingsProvider: SettingsStateProvider {
         "panel.modules.enabled",
         "panel.modules.hardwareMonitor",
         "quickActions.columns",
-        "quickActions.tileHeight"
+        "quickActions.tileHeight",
+        "quickActions.appearanceKeepsAutomatic",
+        "quickActions.cleanKeyboardBlocksPointer"
         ]
         ids.formUnion(CollectionSemanticAdapter.allPreferenceIDs)
         return ids
@@ -209,6 +215,8 @@ final class CoreSettingsProvider: SettingsStateProvider {
             return .bool(store.showsPanelOnHover)
         case "panel.behavior.keepOpenWhenOpeningSettings":
             return .bool(store.keepsPanelOpenWhenOpeningSettings)
+        case "icon.menuBarGroups.autoJoin":
+            return .bool(store.menuBarGroups.autoJoinDefaultGroup)
         case "icon.outerRing.source":
             return .string(store.outerRingContent.rawValue)
         case "icon.outerRing.hardware.layout":
@@ -245,6 +253,8 @@ final class CoreSettingsProvider: SettingsStateProvider {
             return .bool(store.showsHardwareTopApps)
         case "hardware.temperature.enabled":
             return .bool(store.hardwareTemperatureMonitoringEnabled)
+        case "hardware.memory.includePurgeable":
+            return .bool(store.includesPurgeableInMemoryUsed)
         case "hardware.history.backgroundEnabled":
             return .bool(store.hardwareBackgroundHistoryEnabled)
         case "hardware.refresh.cpuUsage":
@@ -367,10 +377,14 @@ final class CoreSettingsProvider: SettingsStateProvider {
             return .string(store.cpuRingCenterContent.rawValue)
         case "icon.gpuRingCenterContent":
             return .string(store.gpuRingCenterContent.rawValue)
+        case "icon.ringShape":
+            return .string(store.ringShape.rawValue)
         case "icon.ringStrokeStyle":
             return .string(store.ringStrokeStyle.rawValue)
         case "icon.inputSourceMarkerStyle":
             return .string(store.inputSourceMarkerStyle.rawValue)
+        case "icon.inputSourceCaseDisplay":
+            return .string(store.inputSourceCaseDisplay.rawValue)
         case "audio.volumeDisplayStyle":
             return .string(store.volumeDisplayStyle.rawValue)
         case "battery.bottomIndicatorStyle":
@@ -505,6 +519,10 @@ final class CoreSettingsProvider: SettingsStateProvider {
             return .string(store.quickActionColumns.rawValue)
         case "quickActions.tileHeight":
             return .string(store.quickActionTileHeight.rawValue)
+        case "quickActions.appearanceKeepsAutomatic":
+            return .bool(store.appearanceToggleKeepsAutomatic)
+        case "quickActions.cleanKeyboardBlocksPointer":
+            return .bool(store.cleanKeyboardBlocksPointer)
         default:
             // A handled id reaching this branch means the switch is missing a case.
             assert(!Self.handledPreferenceIDs.contains(id), "handled core id missing get case: \(id)")
@@ -550,6 +568,10 @@ final class CoreSettingsProvider: SettingsStateProvider {
             if case .bool(let flag) = value { store.showsPanelOnHover = flag }
         case "panel.behavior.keepOpenWhenOpeningSettings":
             if case .bool(let flag) = value { store.keepsPanelOpenWhenOpeningSettings = flag }
+        case "icon.menuBarGroups.autoJoin":
+            if case .bool(let flag) = value, store.menuBarGroups.autoJoinDefaultGroup != flag {
+                store.setAutoJoinDefaultGroup(flag, applyToExisting: false)
+            }
         case "icon.outerRing.source":
             if case .string(let raw) = value, let parsed = OuterRingContent(rawValue: raw) {
                 store.outerRingContent = parsed
@@ -606,6 +628,8 @@ final class CoreSettingsProvider: SettingsStateProvider {
             if case .bool(let flag) = value { store.showsHardwareTopApps = flag }
         case "hardware.temperature.enabled":
             if case .bool(let flag) = value { store.hardwareTemperatureMonitoringEnabled = flag }
+        case "hardware.memory.includePurgeable":
+            if case .bool(let flag) = value { store.includesPurgeableInMemoryUsed = flag }
         case "hardware.history.backgroundEnabled":
             if case .bool(let flag) = value { store.hardwareBackgroundHistoryEnabled = flag }
         case "hardware.refresh.cpuUsage":
@@ -728,10 +752,14 @@ final class CoreSettingsProvider: SettingsStateProvider {
             if case .string(let raw) = value, let parsed = HardwareRingCenterContent(rawValue: raw) { store.cpuRingCenterContent = parsed }
         case "icon.gpuRingCenterContent":
             if case .string(let raw) = value, let parsed = HardwareRingCenterContent(rawValue: raw) { store.gpuRingCenterContent = parsed }
+        case "icon.ringShape":
+            if case .string(let raw) = value, let parsed = IconRingShape(rawValue: raw) { store.ringShape = parsed }
         case "icon.ringStrokeStyle":
             if case .string(let raw) = value, let parsed = RingStrokeStyle(rawValue: raw) { store.ringStrokeStyle = parsed }
         case "icon.inputSourceMarkerStyle":
             if case .string(let raw) = value, let parsed = InputSourceMarkerStyle(rawValue: raw) { store.inputSourceMarkerStyle = parsed }
+        case "icon.inputSourceCaseDisplay":
+            if case .string(let raw) = value, let parsed = InputSourceCaseDisplay(rawValue: raw) { store.inputSourceCaseDisplay = parsed }
         case "audio.volumeDisplayStyle":
             if case .string(let raw) = value, let parsed = VolumeDisplayStyle(rawValue: raw) { store.volumeDisplayStyle = parsed }
         case "battery.bottomIndicatorStyle":
@@ -877,6 +905,10 @@ final class CoreSettingsProvider: SettingsStateProvider {
             if case .string(let raw) = value, let height = QuickActionTileHeight(rawValue: raw) {
                 store.quickActionTileHeight = height
             }
+        case "quickActions.appearanceKeepsAutomatic":
+            if case .bool(let flag) = value { store.appearanceToggleKeepsAutomatic = flag }
+        case "quickActions.cleanKeyboardBlocksPointer":
+            if case .bool(let flag) = value { store.cleanKeyboardBlocksPointer = flag }
         default:
             assert(!Self.handledPreferenceIDs.contains(id), "handled core id missing set case: \(id)")
             break

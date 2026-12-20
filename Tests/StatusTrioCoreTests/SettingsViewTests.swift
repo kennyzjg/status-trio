@@ -38,14 +38,14 @@ final class SettingsViewTests: XCTestCase {
     }
 
     func testSettingsViewDimensionsAndSections() {
-        XCTAssertEqual(SettingsView.Section.allCases.count, 13)
+        XCTAssertEqual(SettingsView.Section.allCases.count, 16)
         XCTAssertEqual(SettingsView.sidebarWidth, 196)
-        XCTAssertEqual(SettingsView.width, 940)
+        XCTAssertEqual(SettingsView.width, 1000)
         XCTAssertEqual(SettingsView.height, 650)
-        // The window opens at its minimum and can only grow: a narrower detail
-        // column makes the menu-bar instance page drop to the compact picker
-        // bar, which carries no per-instance on/off switch.
-        XCTAssertEqual(SettingsView.minimumWidth, 940)
+        // The window opens at its minimum; a live drag can shrink it down to
+        // the 900 pt drag floor, but the next open raises it back to 1000.
+        XCTAssertEqual(SettingsView.minimumWidth, 1000)
+        XCTAssertEqual(SettingsView.dragMinimumWidth, 900)
         XCTAssertEqual(SettingsView.minimumHeight, 650)
         XCTAssertGreaterThanOrEqual(SettingsView.width, SettingsView.minimumWidth)
         XCTAssertGreaterThanOrEqual(SettingsView.height, SettingsView.minimumHeight)
@@ -68,8 +68,10 @@ final class SettingsViewTests: XCTestCase {
         let scrollingPages = CGFloat(SettingsSidebarGroup.scrollingGroups.flatMap(\.items).count)
         let pinnedPages = CGFloat(SettingsSidebarGroup.pinnedGroup.items.count)
         let contentHeight = SettingsSidebarMetrics.topInset
+            + SettingsSidebarMetrics.searchFieldHeight
+            + SettingsSidebarMetrics.searchFieldBottomPadding
             + scrollingFolders * SettingsSidebarMetrics.categoryRowHeight
-            + scrollingPages * SettingsSidebarMetrics.subtopicRowHeight
+            + scrollingPages * SettingsSidebarMetrics.pageRowHeight
             + (scrollingFolders - 1) * SettingsSidebarMetrics.categoryGroupSpacing
             + 6 // scroll content bottom padding
             + 1 // divider hairline
@@ -128,8 +130,8 @@ final class SettingsViewTests: XCTestCase {
         )
         XCTAssertEqual(
             SettingsSidebarGroup.allCases.first?.items.first,
-            .appIcon(.appIconAppearance),
-            "the icon pages stay the first thing the window shows"
+            .page(.appIcon),
+            "the App Icon page stays the first thing the window shows"
         )
         XCTAssertEqual(
             SettingsSidebarGroup.panelAndApp.items.last,
@@ -331,18 +333,16 @@ final class SettingsViewTests: XCTestCase {
         let store = SettingsStore(defaults: suite.defaults)
 
         store.connectionCenterSource = .network
-        let withoutDeviceOptions = renderAppIconPane(
+        let withoutDeviceOptions = renderMiddleIconPane(
             store: store,
             statusStore: makeStatusStore(bluetoothDevices: controller),
-            localization: localization,
-            subtopic: .appIconMiddleIcon
+            localization: localization
         )
         store.connectionCenterSource = .bluetoothDevice
-        let withDeviceOptions = renderAppIconPane(
+        let withDeviceOptions = renderMiddleIconPane(
             store: store,
             statusStore: makeStatusStore(bluetoothDevices: controller),
-            localization: localization,
-            subtopic: .appIconMiddleIcon
+            localization: localization
         )
 
         XCTAssertGreaterThan(
@@ -443,6 +443,28 @@ final class SettingsViewTests: XCTestCase {
         XCTAssertNil(settings.statusPanelShortcut)
     }
 
+    func testGeneralPaneOffersTheWindowSizeResetOutsideDevelopmentBuilds() throws {
+        let suite = makeSuite()
+        defer { clear(suite) }
+        let settings = SettingsStore(defaults: suite.defaults)
+        let localization = Localization(defaults: suite.defaults, preferredLanguages: ["en"])
+        let view = GeneralSectionView(
+            store: settings,
+            localization: localization
+        )
+        let hostingView = NSHostingView(rootView: view)
+        hostingView.frame = NSRect(
+            x: 0,
+            y: 0,
+            width: SettingsView.width - SettingsView.sidebarWidth,
+            height: SettingsView.height
+        )
+        hostingView.layoutSubtreeIfNeeded()
+
+        let buttons = hostingView.descendantsForTesting().compactMap { $0 as? NSButton }
+        XCTAssertEqual(buttons.count, 1, "the General page should expose the window-size reset button")
+    }
+
     func testSectionTitlesLocalizedForAllLanguages() {
         let name = "StatusTrioCoreTests.SettingsViewTests.\(UUID().uuidString)"
         let defaults = UserDefaults(suiteName: name) ?? .standard
@@ -477,57 +499,61 @@ final class SettingsViewTests: XCTestCase {
 
     // MARK: - Folder navigation
 
-    /// Only the four complex categories expand into leaf subtopics, each in a
-    /// fixed order with exactly one default. The five simple categories stay
-    /// single-pane so the sidebar never grows an empty disclosure.
-    func testOnlyComplexCategoriesExposeOrderedSubtopics() {
-        let expected: [SettingsView.Section: [SettingsSubtopic]] = [
-            .appIcon: [.appIconAppearance, .appIconRing, .appIconMiddleIcon, .appIconBottomIndicator],
-        ]
-
+    /// The App Icon category is a single page now: its four leaves are
+    /// segments inside that page, so the sidebar must not grow a disclosure
+    /// under it or list the same section more than once.
+    func testAppIconIsASinglePageLikeEveryOtherSection() {
+        XCTAssertEqual(
+            SettingsSidebarGroup.iconAndMenuBar.items.map(\.section),
+            [.appIcon, .dock, .menuBarInstances, .menuBarGroups, .colors]
+        )
         for section in SettingsView.Section.allCases {
-            let subtopics = SettingsSubtopic.allCases.filter { $0.section == section }
-            if let expected = expected[section] {
-                XCTAssertEqual(subtopics, expected, "Unexpected subtopics for \(section)")
-                XCTAssertEqual(
-                    subtopics.filter { $0.isDefault }.count,
-                    1,
-                    "\(section) must have exactly one default subtopic"
-                )
-                XCTAssertEqual(
-                    subtopics.first,
-                    subtopics.first(where: { $0.isDefault }),
-                    "\(section) should open to its default subtopic first"
-                )
-            } else {
-                XCTAssertTrue(subtopics.isEmpty, "\(section) must stay single-pane")
-            }
+            let rows = SettingsSidebarGroup.allCases
+                .flatMap(\.items)
+                .filter { $0.section == section }
+            XCTAssertEqual(rows.count, 1, "\(section) must appear exactly once in the sidebar")
         }
+        XCTAssertEqual(
+            IconEditorSegment.segments(forMainIcon: true),
+            [.appearance, .ring, .middle, .bottom],
+            "the main icon keeps its four editor segments inside the single page"
+        )
+        XCTAssertEqual(
+            IconEditorSegment.segments(forMainIcon: false),
+            [.appearance, .ring, .middle, .bottom, .interaction],
+            "a ring instance owns its own appearance and keeps the three layer segments plus interaction"
+        )
     }
 
-    /// Every leaf title must resolve in every shipped language, mirroring the
-    /// category titles. The titles reuse existing group keys, so this also
-    /// guards against a subtopic pointing at a missing localization key.
-    func testSubtopicTitlesLocalizedForAllLanguages() {
-        let name = "StatusTrioCoreTests.SettingsViewTests.\(UUID().uuidString)"
-        let defaults = UserDefaults(suiteName: name) ?? .standard
-        defer { defaults.removeTestSuite(named: name) }
-
-        for lang in AppLanguage.allCases {
-            let localization = Localization(defaults: defaults, preferredLanguages: [lang.rawValue])
-            for subtopic in SettingsSubtopic.allCases {
-                let title = subtopic.title(localization)
+    /// Every sidebar page title must resolve in every shipped language,
+    /// mirroring the folder titles. This guards against a page row pointing at
+    /// a missing localization key.
+    func testSidebarPageTitlesResolveInEveryLanguage() throws {
+        for language in AppLanguage.allCases {
+            let suite = makeSuite()
+            defer { clear(suite) }
+            let localization = Localization(
+                defaults: suite.defaults,
+                preferredLanguages: [language.rawValue]
+            )
+            for item in SettingsSidebarGroup.allCases.flatMap(\.items) {
+                let title = item.title(localization)
                 XCTAssertFalse(
                     title.isEmpty,
-                    "Subtopic \(subtopic) title should not be empty for \(lang)"
+                    "Page \(item.id) title should not be empty for \(language.rawValue)"
+                )
+                XCTAssertFalse(
+                    title.hasPrefix("settings."),
+                    "Page \(item.id) must not fall back to its key for \(language.rawValue)"
                 )
             }
         }
     }
 
-    /// Each leaf renders on its own without crashing, so a page split cannot
-    /// produce an empty or broken pane.
-    func testEverySubtopicPaneRendersWithoutCrashing() {
+    /// Every editor segment and every formerly-split page renders on its own
+    /// without crashing, so folding the four App Icon leaves into one page
+    /// cannot produce an empty or broken segment.
+    func testEveryIconEditorSegmentAndSharedPageRendersWithoutCrashing() {
         let suite = makeSuite()
         defer { clear(suite) }
 
@@ -535,49 +561,68 @@ final class SettingsViewTests: XCTestCase {
         let store = SettingsStore(defaults: suite.defaults)
         let statusStore = makeStatusStore()
         let isDark = Binding.constant(true)
+        let box = IconEditorContextBox(SettingsIconEditorContext(store: store))
 
-        for subtopic in SettingsSubtopic.allCases {
-            let pane: AnyView
-            switch subtopic.section {
-            case .appIcon:
-                pane = AnyView(AppIconSectionView(
-                    store: store,
-                    statusStore: statusStore,
-                    previewIsDark: isDark,
-                    onShowIconGuide: {},
-                    subtopic: subtopic
-                ))
-            case .battery:
-                pane = AnyView(BatterySectionView(
-                    store: store,
-                    statusStore: statusStore,
-                    previewIsDark: isDark,
-                    subtopic: subtopic
-                ))
-            case .audio:
-                pane = AnyView(AudioSectionView(
-                    store: store,
-                    statusStore: statusStore,
-                    previewIsDark: isDark,
-                    subtopic: subtopic
-                ))
-            case .bluetooth:
-                pane = AnyView(BluetoothSectionView(
-                    store: store,
-                    statusStore: statusStore,
-                    bluetoothDevices: statusStore.bluetoothDevices,
-                    appleDeviceDiscovery: statusStore.appleDeviceDiscovery,
-                    previewIsDark: isDark,
-                    subtopic: subtopic
-                ))
-            default:
-                pane = AnyView(EmptyView())
-            }
+        var panes: [(String, AnyView)] = [
+            ("appearance", AnyView(IconAppearanceSettingsGroup(
+                store: store,
+                context: box,
+                statusStore: statusStore,
+                isMainIcon: true,
+                onShowIconGuide: {},
+                previewIsDark: isDark
+            ))),
+            ("ring", AnyView(AppIconRingView(
+                store: store,
+                context: box,
+                statusStore: statusStore,
+                bluetoothDevices: statusStore.bluetoothDevices,
+                hasBattery: true,
+                showsRingContentTitle: false
+            ))),
+            ("middle", AnyView(MiddleIconSettingsGroup(
+                store: store,
+                context: box,
+                statusStore: statusStore,
+                showsGroupTitle: false
+            ))),
+            ("bottom", AnyView(AppIconBottomIndicatorView(
+                store: store,
+                context: box,
+                statusStore: statusStore,
+                previewIsDark: isDark
+            ))),
+            ("battery", AnyView(BatterySectionView(
+                store: store,
+                statusStore: statusStore,
+                previewIsDark: isDark
+            ))),
+            ("audio", AnyView(AudioSectionView(
+                store: store,
+                statusStore: statusStore,
+                previewIsDark: isDark
+            ))),
+            ("bluetooth", AnyView(BluetoothSectionView(
+                store: store,
+                statusStore: statusStore,
+                bluetoothDevices: statusStore.bluetoothDevices,
+                appleDeviceDiscovery: statusStore.appleDeviceDiscovery,
+                previewIsDark: isDark
+            ))),
+            ("appIcon", AnyView(AppIconSectionView(
+                store: store,
+                statusStore: statusStore,
+                previewIsDark: isDark,
+                onShowIconGuide: {}
+            )))
+        ]
 
+        for (name, pane) in panes {
             let hostingView = NSHostingView(
-                rootView: pane
+                rootView: AnyView(pane
                     .environmentObject(localization)
                     .environmentObject(ChargingEffectClock())
+                )
             )
             hostingView.frame = NSRect(
                 x: 0,
@@ -587,14 +632,14 @@ final class SettingsViewTests: XCTestCase {
             )
             hostingView.layoutSubtreeIfNeeded()
 
-            XCTAssertNotNil(hostingView.subviews, "\(subtopic) pane should host")
+            XCTAssertNotNil(hostingView.subviews, "\(name) pane should host")
         }
     }
 
-    /// The sidebar and detail keep a two-level structure: one expandable
-    /// category at a time, leaf selection only, and each complex pane receives
-    /// its subtopic. This guards the navigation shape against drifting back to
-    /// a flat list or to an un-routed full pane.
+    /// The sidebar stays a folder list of single pages: every folder owns
+    /// whole-section rows, the App Icon leaves live inside one page, and the
+    /// detail column no longer routes leaf subpages. This guards the navigation
+    /// shape against drifting back to a two-level leaf model.
     func testSidebarAndDetailRouteTwoLevelNavigation() throws {
         let base = URL(fileURLWithPath: #filePath)
             .deletingLastPathComponent()
@@ -612,14 +657,10 @@ final class SettingsViewTests: XCTestCase {
         XCTAssertTrue(view.contains("navigation.select(item)"))
         XCTAssertTrue(view.contains("navigation.toggle(group)"))
         XCTAssertTrue(view.contains("itemRow("))
-        XCTAssertTrue(view.contains("subtopicIfSelectionMatches"))
-
-        for section in ["appIcon", "battery", "audio", "bluetooth"] {
-            XCTAssertTrue(
-                view.contains("subtopic: subtopicIfSelectionMatches(.\(section))"),
-                "\(section) detail must receive its routed subtopic"
-            )
-        }
+        XCTAssertFalse(view.contains("subtopicIfSelectionMatches"))
+        XCTAssertFalse(view.contains("consumePendingSubtopic"))
+        XCTAssertFalse(view.contains("subtopic:"), "the detail column no longer routes leaf subpages")
+        XCTAssertTrue(view.contains("consumePendingMenuBarInstance"))
         // The refactor must not replace the window's two-column layout with a
         // third column or a nested split view.
         XCTAssertFalse(view.contains("NavigationSplitView"))
@@ -676,7 +717,7 @@ final class SettingsViewTests: XCTestCase {
 
         // Visual numbers live in one place, not scattered through the view.
         XCTAssertTrue(chrome.contains("enum SettingsSidebarMetrics"))
-        XCTAssertTrue(view.contains("SettingsSidebarMetrics.subtopicIndent"))
+        XCTAssertTrue(view.contains("SettingsSidebarMetrics.pageRowIndent"))
         XCTAssertTrue(view.contains("SettingsSidebarMetrics.categoryRowHeight"))
     }
 
@@ -712,8 +753,11 @@ final class SettingsViewTests: XCTestCase {
             .deletingLastPathComponent()
             .deletingLastPathComponent()
             .appendingPathComponent("Sources/StatusTrioCore/UI/Settings")
+        // The App Icon page moved its layout into IconInstancesSectionView;
+        // AppIconSectionView is now the thin container that hosts it.
         for file in [
-            "AppIconSectionView.swift", "BatterySectionView.swift",
+            "AppIconSectionView.swift", "IconInstancesSectionView.swift",
+            "BatterySectionView.swift",
             "NetworkSectionView.swift", "BluetoothSectionView.swift",
             "AudioSectionView.swift",
         ] {
@@ -721,8 +765,10 @@ final class SettingsViewTests: XCTestCase {
                 contentsOf: base.appendingPathComponent(file),
                 encoding: .utf8
             )
+            let pinsPreview = source.contains("StatusIconPreviewCard")
+                || (file == "AppIconSectionView.swift" && source.contains("IconInstancesSectionView"))
             XCTAssertTrue(
-                source.contains("StatusIconPreviewCard"),
+                pinsPreview,
                 "\(file) should pin the live preview bar"
             )
         }
@@ -733,11 +779,11 @@ final class SettingsViewTests: XCTestCase {
     func testSidebarMetricsMatchTheRequestedDesign() {
         XCTAssertEqual(SettingsView.sidebarWidth, 196)
         XCTAssertEqual(SettingsSidebarMetrics.categoryRowHeight, 32)
-        XCTAssertEqual(SettingsSidebarMetrics.subtopicRowHeight, 26)
+        XCTAssertEqual(SettingsSidebarMetrics.pageRowHeight, 26)
         XCTAssertTrue((16...18).contains(SettingsSidebarMetrics.iconPointSize))
         XCTAssertTrue((16...18).contains(SettingsSidebarMetrics.iconSlotWidth))
         XCTAssertEqual(SettingsSidebarMetrics.categoryFontSize, 13)
-        XCTAssertEqual(SettingsSidebarMetrics.subtopicFontSize, 12)
+        XCTAssertEqual(SettingsSidebarMetrics.pageRowFontSize, 12)
         XCTAssertTrue((2...4).contains(SettingsSidebarMetrics.categoryGroupSpacing))
         // Leaf text must line up on the same vertical column as the parent text.
         let categoryTextX = SettingsSidebarMetrics.horizontalPadding
@@ -745,10 +791,10 @@ final class SettingsViewTests: XCTestCase {
             + SettingsSidebarMetrics.tileSize
             + SettingsSidebarMetrics.iconTextSpacing
         let leafTextX = SettingsSidebarMetrics.horizontalPadding
-            + SettingsSidebarMetrics.subtopicIndent
-            + SettingsSidebarMetrics.subtopicRowHorizontalPadding
+            + SettingsSidebarMetrics.pageRowIndent
+            + SettingsSidebarMetrics.pageRowHorizontalPadding
         XCTAssertEqual(leafTextX, categoryTextX)
-        XCTAssertEqual(SettingsSidebarMetrics.subtopicCornerRadius, 6)
+        XCTAssertEqual(SettingsSidebarMetrics.pageRowCornerRadius, 6)
         XCTAssertEqual(SettingsSidebarMetrics.categoryCornerRadius, 6)
         XCTAssertTrue((0.16...0.18).contains(SettingsSidebarMetrics.expandAnimationDuration))
     }
@@ -787,7 +833,8 @@ final class SettingsViewTests: XCTestCase {
         )
         XCTAssertTrue(view.contains("ScrollViewReader"))
         XCTAssertTrue(view.contains("revealSelection"))
-        XCTAssertTrue(view.contains(".onChange(of: navigation.selectedSubtopic)"))
+        XCTAssertTrue(view.contains(".onChange(of: navigation.selectedSection)"), "the single page row scrolls into view")
+        XCTAssertFalse(view.contains("navigation.selectedSubtopic"))
     }
 
 
@@ -1072,15 +1119,40 @@ private enum SettingsBluetoothTestFactory {
 private func renderAppIconPane(
     store: SettingsStore,
     statusStore: SystemStatusStore,
-    localization: Localization,
-    subtopic: SettingsSubtopic? = nil
+    localization: Localization
 ) -> NSSize {
     let pane = AppIconSectionView(
         store: store,
         statusStore: statusStore,
         previewIsDark: .constant(true),
-        onShowIconGuide: {},
-        subtopic: subtopic
+        onShowIconGuide: {}
+    )
+    .environmentObject(localization)
+    .environmentObject(ChargingEffectClock())
+
+    let hosting = NSHostingView(rootView: pane)
+    hosting.frame = NSRect(
+        x: 0,
+        y: 0,
+        width: SettingsView.width - SettingsView.sidebarWidth,
+        height: SettingsView.height
+    )
+    hosting.layoutSubtreeIfNeeded()
+    return hosting.fittingSize
+}
+
+@MainActor
+private func renderMiddleIconPane(
+    store: SettingsStore,
+    statusStore: SystemStatusStore,
+    localization: Localization
+) -> NSSize {
+    let box = IconEditorContextBox(SettingsIconEditorContext(store: store))
+    let pane = MiddleIconSettingsGroup(
+        store: store,
+        context: box,
+        statusStore: statusStore,
+        showsGroupTitle: false
     )
     .environmentObject(localization)
     .environmentObject(ChargingEffectClock())
@@ -1101,8 +1173,7 @@ private func renderBluetoothPane(
     store: SettingsStore,
     storeController: BluetoothDeviceController,
     observedController: BluetoothDeviceController,
-    localization: Localization,
-    subtopic: SettingsSubtopic? = nil
+    localization: Localization
 ) -> NSSize {
     let statusStore = SystemStatusStore(
         batteryMonitor: DummyBatteryMonitor(),
@@ -1115,8 +1186,7 @@ private func renderBluetoothPane(
         statusStore: statusStore,
         bluetoothDevices: observedController,
         appleDeviceDiscovery: statusStore.appleDeviceDiscovery,
-        previewIsDark: .constant(true),
-        subtopic: subtopic
+        previewIsDark: .constant(true)
     )
     .environmentObject(localization)
     .environmentObject(ChargingEffectClock())

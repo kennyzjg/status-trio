@@ -59,6 +59,8 @@ struct IconSceneState: Equatable, Hashable, Sendable {
 | `RingAccessoryState` | `.symbol(IconSymbolState)` 或 `.text(IconTextState)` |
 | `RingEffectState(pulsesAccessory:tintsAccessory:)` | 记录动画意图；不记录当前帧。Mapper 只有在需要充电效果时产生 effect |
 | `strokeScale` | 默认 1.25；有限值限制到 `0.5...2.5`，非有限值恢复 1.25 |
+| `shape` | `.circle`（默认）、`.roundedSquare`（圆角方形）或 `.square`（直角）；两个方形沿用同一 120 单位占位、顶部缺口和底部开口，外框高度一致（切换形状不会改变图标高度），进度语义不变。运行时由 `IconPresentationConfiguration.iconShape` 统一应用，菜单栏与 Dock 共用 |
+| `gapProgressMode` | `.absorbed`（默认，缺口占用进度）或 `.split`（可见弧段承载完整 0–100%） |
 
 `gap` 和 `accessory` 必须由生产者组合成一致的视觉语义；构造器不会自动纠正冲突。电池顶端的百分比文本是数字，例如 `"72"`，不是 `"72%"`。
 
@@ -100,8 +102,8 @@ Dock 按图标背景外观解析。用户自定义 HSB 原值由两个外观共�
 
 | 形式 | 字段与限制 |
 | --- | --- |
-| `.dots(DotsState)` | `count`、`activeCount`、`color`、`strokeScale`；count 不小于 0，activeCount 限制到 `0...count`。现有布局最多支持 4 个点；更多点会被拒绝 |
-| `.arc(ArcState)` | `progress`、`color`、`strokeScale`；进度与 strokeScale 使用外环相同归一化规则 |
+| `.dots(DotsState)` | `count`、`activeCount`、`color`、`strokeScale`；count 不小于 0，activeCount 限制到 `0...count`。现有布局最多支持 4 个点；更多点会被拒绝。外环为 `.roundedSquare` 时四个圆点排成一条水平线，且底边贴住外环底边；`.square` 时变成直角方块，同样贴住外环底边 |
+| `.arc(ArcState)` | `progress`、`color`、`strokeScale`；进度与 strokeScale 使用外环相同归一化规则。外环为 `.roundedSquare` 或 `.square` 时绘制成同一弦长的水平直条，底边贴住外环底边，进度仍从左向右填充 |
 
 ## 3. 映射入口与当前优先级
 
@@ -267,7 +269,34 @@ let dockImage = DockIconRenderer.image(
 
 size 为逻辑点数，scale 为 backing scale，固定位图边长是 `ceil(size × scale)`。输入尺寸必须有限且大于 0。处理 nil 返回值，失败不能清除上一次成功图像或标记失败 key 为成功。通用 NSImage 不保证直接提取 CGImage 得到指定 backing representation；固定像素用 render，动画缓存帧用 preRenderedMenuBarImage。
 
+菜单栏 raster 会在图像底部追加 `menuBarArtworkBottomPad`（= 2 × `menuBarArtworkLift`，当前 1 pt）的透明行。AppKit 把整张图在状态按钮里居中，因此画面整体上移 `menuBarArtworkLift`（0.5 pt），同时顶部一行不少——图标不会被菜单栏上沿裁掉。模板底图、彩色 overlay、动画帧和透明占位图使用同一尺寸，overlay 的 `contentSize` 取 `StatusIconRenderer.menuBarPresentationSize(for:)`；Dock 图和设置预览不走这条路径，不受影响。
+
 直接绘制不会绕过场景能力限制：单 segment 外环、最多四个点、固定三个布局区域。复杂分段、多插槽、任意位置布局需要另外实现。
+
+### 每实例 scene（图标实例）
+
+主图标仍是菜单栏与 Dock 的唯一同源场景；图标实例是**菜单栏独有**的第二类场景，
+每个实例有自己的三层字段，但共用同一份全局外观与实时状态。
+
+| 步骤 | 入口 | 说明 |
+| --- | --- | --- |
+| 字段 → 外观 | `IconInstanceSceneBuilder.appearance(fields:store:)` | 三层取实例字段；`iconSize`、描边、指标颜色、网络上限、插件绑定等全局值取 store |
+| 外观 → 配置 | `IconInstanceSceneBuilder.presentationSettings(fields:store:)` | 走主图标同一份 `SettingsStore.iconPresentationSettings`；`testsChargingEffect` 只透传字段值，实例不使用测试充电合成态（该合成态只作用于主图标：菜单栏与 Dock 都消费 `menuBarTestScene`；实例既不读也不生成它），外部插件绑定仍按全局解析 |
+| 输入 → 场景 | `IconInstanceSceneBuilder.scene(fields:store:now:environment:tracker:)` | 与 `AppEnvironment.mapScene` 相同的 `IconCompositionResolver` 调用；`HardwareRingStatusTracker` 必须由渲染表面跨帧持有，否则硬件阈值永远 normal。scene 是共享数据场景，充电效果由渲染表面用 `withChargingEffectEnabled(_:)` 应用，入口不再接受效果开关参数 |
+| 场景 → 位图 | `RingIconInstanceRenderer.render(scene:size:scale:appearance:phase:)` | 复用 `StatusIconRenderer.menuBarImage`，返回 `RingIconInstanceRender(image:width:)`；非法尺寸/缩放返回 nil |
+
+实例与主图标消费同一份 `IconInstanceLiveInputs`：`inputSourceState`、
+`systemPower`、`isHighPowerMode` 与状态快照一起由
+`AppEnvironment.installIconInstanceEnvironment()` 安装，并原样经
+`IconPresentationResourceResolver.menuBarInputs` 交给
+`IconCompositionResolver`。因此实例的 `.power` 中槽画瓦数而不是电池百分比，
+`.inputSource` 中槽画输入法标记而不是回退到网络图标，电池弧颜色也随 High Power
+Mode 变化；实例页不配置插件绑定，绑定按全局值解析。
+
+预览可调用单帧的 `previewScene(fields:store:now:)`（内部新建 tracker）；生产运行时
+必须用带 tracker 的 `scene(...)`，每个实例持有一个 tracker，并在实例移除时释放。
+实例不走 `DockIconRenderer`，也不读取实例字段生成 Dock 图：Dock 仍以主图标为准。
+每个实例缓存键 = 实例 id + scene + 尺寸 + 主题 + phase；没有变化的实例不重绘。
 
 ## 6. 去重、缓存与辅助功能
 
@@ -315,8 +344,11 @@ size 为逻辑点数，scale 为 backing scale，固定位图边长是 `ceil(siz
 | 资源解析 | `Sources/StatusTrioCore/App/IconPresentationResourceResolver.swift` |
 | 宿主接线 | `Sources/StatusTrioCore/App/AppEnvironment.swift` |
 | 双表面绘制与缓存 | `Sources/StatusTrioCore/UI/Icon/{StatusIconRenderer,DockIconRenderer,StatusBarRenderCache,DockIconRenderCache}.swift` |
+| 每实例 scene 与渲染 | `Sources/StatusTrioCore/MenuBar/{IconInstanceSceneBuilder,RingIconInstanceRenderer}.swift` |
+| 实例运行时（状态项/动效预算/采样） | `Sources/StatusTrioCore/App/MenuBarInstancesRuntime.swift` |
 | 图形优先级与值归一化 | `Tests/StatusTrioCoreTests/{IconPresentationMapperTests,IconSceneStateTests}.swift` |
 | 更新时序与停止 | `Tests/StatusTrioCoreTests/IconPresentationViewModelTests.swift` |
 | 菜单栏/Dock 一致性与缓存 | `Tests/StatusTrioCoreTests/{IconSurfaceIntegrationTests,IconSceneRendererParityTests}.swift` |
+| 实例等价性 / 渲染 / 运行时 | `Tests/StatusTrioCoreTests/{IconInstanceSceneBuilderTests,RingIconInstanceRendererTests,RingIconInstancesRuntimeTests}.swift` |
 
 扩展前先读 [整体架构](../presentation-state-architecture.md) 与 [行为矩阵](../presentation-state-behavior-matrix.md)，再按本文选择入口。维护 API 行为时同步更新本文、接口源码与对应测试。

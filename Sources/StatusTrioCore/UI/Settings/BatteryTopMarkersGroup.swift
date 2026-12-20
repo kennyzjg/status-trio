@@ -3,11 +3,16 @@ import SwiftUI
 /// Shared "Top markers" group for the system battery ring (#315 / #362).
 ///
 /// Rendered by both App Icon -> This Mac's Battery (embedded in the ring-content
-/// card) and Battery -> Status & Colors (its own card). Both copies bind to the
-/// same SettingsStore fields, so editing either one updates the other — they are
+/// card) and Battery -> Status & Colors (its own card). Both copies edit the same
+/// layered fields — the battery page's context forwards to the store, exactly
+/// like the App Icon page's — so editing either one updates the other: they are
 /// a mirror, not two settings.
 struct BatteryTopMarkersGroup: View {
-    @ObservedObject var store: SettingsStore
+    /// The four per-power-state top markers are layered fields, so the shared
+    /// view edits whichever icon the caller targets: the main icon's store
+    /// context on Battery → Status & Colors, or one instance's context inside
+    /// the instance editor. It never reads the store's copies directly.
+    @ObservedObject var context: IconEditorContextBox
     /// Whether the Mac actually has a battery. A desktop shows only the
     /// decorative plug/bolt choice.
     let hasBattery: Bool
@@ -15,11 +20,14 @@ struct BatteryTopMarkersGroup: View {
     /// embeds it inside the ring-content card, so it passes `false` to avoid a
     /// nested card.
     var embedsInGroup: Bool = true
+    /// Optional binding for the personal-fork #274 top-slot selector.
+    /// `nil` skips the row (used by isolated tests that only pass `context`).
+    var batteryTopSlotContent: Binding<BatteryTopSlotContent>? = nil
     @EnvironmentObject private var localization: Localization
 
     var body: some View {
         if embedsInGroup {
-            SettingsGroup(localization.string(.settingsTopMarkerGroup)) {
+            SettingsGroup(localization.string(.settingsTopMarkerGroup), revealID: "battery.group.topMarkers") {
                 content
             }
         } else {
@@ -29,19 +37,21 @@ struct BatteryTopMarkersGroup: View {
 
     @ViewBuilder
     private var content: some View {
-        // What the ring's top slot carries (#274, personal fork): battery
-        // markers, hidden, watts, or watts on power / percent on battery.
-        SettingsMenuRow(
-            symbol: "circle.dashed",
-            tint: .indigo,
-            title: localization.string(.settingsBatteryTopSlot),
-            subtitle: localization.string(.settingsBatteryTopSlotDescription),
-            selection: $store.batteryTopSlotContent,
-            options: BatteryTopSlotContent.allCases,
-            label: topSlotLabel
-        )
+        if let batteryTopSlotContent {
+            // What the ring's top slot carries (#274, personal fork): battery
+            // markers, hidden, watts, or watts on power / percent on battery.
+            SettingsMenuRow(
+                symbol: "circle.dashed",
+                tint: .indigo,
+                title: localization.string(.settingsBatteryTopSlot),
+                subtitle: localization.string(.settingsBatteryTopSlotDescription),
+                selection: batteryTopSlotContent,
+                options: BatteryTopSlotContent.allCases,
+                label: topSlotLabel
+            )
 
-        SettingsDivider()
+            SettingsDivider()
+        }
 
         if hasBattery {
             // #315: one plain choice per power state, so the plug and bolt no
@@ -51,7 +61,8 @@ struct BatteryTopMarkersGroup: View {
                 symbol: "percent",
                 tint: .green,
                 title: .settingsBatteryMarkerOnBattery,
-                selection: $store.batteryOnBatteryMarker,
+                selection: context.binding(get: { $0.batteryOnBatteryMarker },
+                                           write: { $0.batteryOnBatteryMarker = $1 }),
                 options: BatteryTopMarker.onBatteryOptions
             )
 
@@ -61,7 +72,8 @@ struct BatteryTopMarkersGroup: View {
                 symbol: "bolt.fill",
                 tint: .yellow,
                 title: .settingsBatteryMarkerCharging,
-                selection: $store.batteryChargingMarker,
+                selection: context.binding(get: { $0.batteryChargingMarker },
+                                           write: { $0.batteryChargingMarker = $1 }),
                 options: BatteryTopMarker.onPowerOptions
             )
 
@@ -71,7 +83,8 @@ struct BatteryTopMarkersGroup: View {
                 symbol: "powerplug.portrait.fill",
                 tint: .teal,
                 title: .settingsBatteryMarkerConnected,
-                selection: $store.batteryConnectedMarker,
+                selection: context.binding(get: { $0.batteryConnectedMarker },
+                                           write: { $0.batteryConnectedMarker = $1 }),
                 options: BatteryTopMarker.onPowerOptions
             )
         } else {
@@ -81,7 +94,8 @@ struct BatteryTopMarkersGroup: View {
                 symbol: "bolt.fill",
                 tint: .yellow,
                 title: .settingsBatteryNoBatteryTopIndicator,
-                selection: $store.batteryNoBatteryMarker,
+                selection: context.binding(get: { $0.batteryNoBatteryMarker },
+                                           write: { $0.batteryNoBatteryMarker = $1 }),
                 options: BatteryTopMarker.noBatteryOptions
             )
         }

@@ -1,3 +1,4 @@
+import AppKit
 import Combine
 import SwiftUI
 
@@ -11,7 +12,7 @@ struct GeneralSectionView: View {
     var chargeToFullNow: ChargeToFullNowController? = nil
     /// The Settings root supplies its stable session. Standalone panes own a local fallback.
     @StateObject private var transferSession: SettingsTransferSession
-    /// Development-only window-size reset, supplied by the Settings window.
+    /// Window-size reset, supplied by the Settings window.
     var onResetWindowSize: () -> Void = {}
 
     init(
@@ -46,9 +47,7 @@ struct GeneralSectionView: View {
     var body: some View {
         SettingsPage {
             systemGroup
-            if AppMetadata.isDevelopmentBuild {
-                windowResetGroup
-            }
+            windowResetGroup
             quickActionsGroup
             SettingsTransferView(
                 session: transferSession,
@@ -60,6 +59,11 @@ struct GeneralSectionView: View {
             }
         }
         .onAppear {
+            launchAtLogin.refresh()
+        }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+            // The login item is managed in System Settings; re-read on return
+            // so the toggle and a stale failure row follow the system.
             launchAtLogin.refresh()
         }
         .onReceive(canMutePublisher) { canMuteSlice = $0 }
@@ -90,7 +94,7 @@ struct GeneralSectionView: View {
     private var systemGroup: some View {
         // The pane is already "General", so the first card carries no repeated
         // section title.
-        SettingsGroup {
+        SettingsGroup(revealID: "general.group.system") {
             // Language
             SettingsRow(
                 title: localization.string(.settingsLanguage),
@@ -162,10 +166,10 @@ struct GeneralSectionView: View {
         }
     }
 
-    /// Development-only: snap the Settings window back to its default size so
-    /// the responsive layouts can be re-checked at a known width.
+    /// Snap the Settings window back to its default size so the responsive
+    /// layouts can be re-checked at a known width.
     private var windowResetGroup: some View {
-        SettingsGroup(localization.string(.menuWindow)) {
+        SettingsGroup(localization.string(.menuWindow), revealID: "general.group.window") {
             SettingsRow(
                 "macwindow",
                 title: localization.string(.settingsResetWindowSize)
@@ -179,7 +183,10 @@ struct GeneralSectionView: View {
     }
 
     private var quickActionsGroup: some View {
-        SettingsGroup(localization.string(.settingsQuickActionsTitle)) {
+        SettingsGroup(
+            localization.string(.settingsQuickActionsTitle),
+            revealID: "general.group.quickActions"
+        ) {
             if let globalShortcutController {
                 ShortcutSettingsRow(
                     store: store,
@@ -233,7 +240,10 @@ struct GeneralSectionView: View {
     }
 
     private var updatesGroup: some View {
-        SettingsGroup(localization.string(.settingsUpdatesTitle)) {
+        SettingsGroup(
+            localization.string(.settingsUpdatesTitle),
+            revealID: "general.group.updates"
+        ) {
             SettingsToggleRow(
                 symbol: "arrow.triangle.2.circlepath",
                 tint: .green,
@@ -244,7 +254,10 @@ struct GeneralSectionView: View {
     }
 
     private var analyticsGroup: some View {
-        SettingsGroup(localization.string(.settingsAnalyticsTitle)) {
+        SettingsGroup(
+            localization.string(.settingsAnalyticsTitle),
+            revealID: "general.group.analytics"
+        ) {
             SettingsToggleRow(
                 symbol: "chart.bar.xaxis",
                 tint: .purple,

@@ -20,7 +20,8 @@ extension SettingsStore {
     func derivedIconConfigurationFromSettings() -> IconConfigurationV1 {
         Self.iconConfiguration(
             from: StatusIconAppearance(settings: self),
-            inputSourceMarkerStyle: inputSourceMarkerStyle
+            inputSourceMarkerStyle: inputSourceMarkerStyle,
+            inputSourceCaseDisplay: inputSourceCaseDisplay
         )
     }
 
@@ -32,7 +33,8 @@ extension SettingsStore {
     /// leave the menu bar on a stale scene.
     static func iconConfiguration(
         from appearance: StatusIconAppearance,
-        inputSourceMarkerStyle: InputSourceMarkerStyle
+        inputSourceMarkerStyle: InputSourceMarkerStyle,
+        inputSourceCaseDisplay: InputSourceCaseDisplay
     ) -> IconConfigurationV1 {
         var configuration = IconConfigurationV1.classic
         let battery = appearance.batteryOptions
@@ -156,6 +158,7 @@ extension SettingsStore {
         configuration.appearance.airPodsSingleArcColor =
             BluetoothIconColorConfiguration(appearance.airPodsSingleArcColor)
         configuration.appearance.inputSourceMarkerStyle = inputSourceMarkerStyle
+        configuration.appearance.inputSourceCaseDisplay = inputSourceCaseDisplay
         configuration.appearance.bluetoothSymbolScale = bluetooth.symbolScale
         // The palette applies `symbolScale / classic` as the centre factor over the
         // neutral legacy scale, so the absolute centre size is classic × wifi.
@@ -173,18 +176,12 @@ extension SettingsStore {
 
     /// Runtime-only options that have no V1 schema field.
     var iconRuntimePresentationOptions: IconPresentationRuntimeOptions {
-        IconPresentationRuntimeOptions(
-            connectionCenterSource: connectionIconOptions.centerSource,
-            connectionCenterMetric: connectionIconOptions.centerMetric,
-            connectionCenterCustomIcon: connectionIconOptions.centerCustomIcon,
-            prioritizesNetworkErrorsOverInputSource: connectionIconOptions.prioritizesNetworkErrors,
-            batteryFullThreshold: batteryIconOptions.fullThreshold,
-            bluetoothAudioIconChoice: bluetoothAudioIconOptions.iconChoice,
+        Self.iconRuntimePresentationOptions(
+            appearance: StatusIconAppearance(settings: self),
             bottomIndicatorSource: bottomIndicatorSource,
             bottomIndicatorMetric: bottomIndicatorMetric,
             bottomIndicatorStyle: effectiveBottomIndicatorStyle,
-            bluetoothVolumeColorRole: bluetoothVolumeColorRole,
-            batteryTopSlotContent: batteryTopSlotContent
+            bluetoothVolumeColor: bluetoothVolumeColor
         )
     }
 
@@ -193,7 +190,8 @@ extension SettingsStore {
             battery: batteryIconOptions,
             connection: connectionIconOptions,
             volume: volumeIconOptions,
-            bluetooth: bluetoothAudioIconOptions
+            bluetooth: bluetoothAudioIconOptions,
+            iconShape: ringShape
         )
     }
 
@@ -353,6 +351,7 @@ extension SettingsStore {
         bluetoothSymbolScale = appearance.bluetoothSymbolScale
         bluetoothNetworkIconSymbolName = behaviors.bluetoothAudioCenter.networkIconSymbolOverride
         inputSourceMarkerStyle = appearance.inputSourceMarkerStyle
+        inputSourceCaseDisplay = appearance.inputSourceCaseDisplay
         volumeDisplayStyle = behaviors.systemVolumeFooter.displayStyle
         ringStrokeStyle = RingStrokeStyle.allCases.min {
             abs($0.scale - appearance.outerRing.strokeScale)
@@ -377,7 +376,9 @@ extension SettingsStore {
         let derived = IconSlotBindingsV1.migrated(
             from: Self.iconConfiguration(
                 from: appearance,
-                inputSourceMarkerStyle: inputSourceMarkerStyle),
+                inputSourceMarkerStyle: inputSourceMarkerStyle,
+                // Slot bindings only depend on composition, not on letter case.
+                inputSourceCaseDisplay: .follow),
             bottomIndicatorSource: bottomIndicatorSource
         )
         var result = iconSlotBindings

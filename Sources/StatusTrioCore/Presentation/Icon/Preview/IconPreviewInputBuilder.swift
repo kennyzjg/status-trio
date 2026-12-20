@@ -153,6 +153,7 @@ enum IconPreviewInputBuilder {
         var snapshot = HardwareMetricsSnapshot()
         snapshot.samples = [
             .cpuUsage: measured(sample.cpuUsage, unit: .percent, source: .mach),
+            .cpuFrequency: measured(sample.cpuFrequency, unit: .none, source: .mach),
             .gpuUsage: measured(sample.gpuUsage, unit: .percent, source: .ioAccelerator),
             .memoryUsage: measured(sample.memoryUsage, unit: .percent, source: .mach),
             .cpuTemperature: measured(sample.cpuTemperature, unit: .celsius, source: .smc),
@@ -160,6 +161,15 @@ enum IconPreviewInputBuilder {
             .fanRPM(index: 0): measured(sample.fanRPM, unit: .rpm, source: .smc, maximum: sample.fanMaximumRPM)
         ]
         snapshot.fanCount = 1
+        if sample.isAvailable {
+            // Pressure is a discrete reading attached beside `samples`; without
+            // it a preview that selects pressure renders the placeholder.
+            snapshot.memoryPressure = MemoryPressureReading(
+                level: .normal,
+                percent: sample.memoryPressurePercent,
+                sampledAt: now
+            )
+        }
         return snapshot
     }
 

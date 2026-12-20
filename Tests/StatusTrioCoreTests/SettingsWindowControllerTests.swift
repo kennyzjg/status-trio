@@ -33,7 +33,7 @@ final class SettingsWindowControllerTests: VisibleUITestCase {
         XCTAssertTrue(window.collectionBehavior.contains(.fullScreenPrimary))
         XCTAssertEqual(
             window.contentMinSize,
-            NSSize(width: SettingsView.minimumWidth, height: SettingsView.minimumHeight)
+            NSSize(width: SettingsView.dragMinimumWidth, height: SettingsView.minimumHeight)
         )
         XCTAssertTrue(window.isVisible)
         XCTAssertEqual(activationApplication.policies, [.regular])
@@ -48,7 +48,7 @@ final class SettingsWindowControllerTests: VisibleUITestCase {
 
     func testShowRestoresSavedFrameInsteadOfDefaultSize() throws {
         // #304: after the user resizes/moves the window, reopening it must reuse
-        // the saved frame rather than snapping back to the default 940×650 and
+        // the saved frame rather than snapping back to the default 1000×650 and
         // re-centring (the old always-on `setContentSize`/`center` path).
         let suiteName = "StatusTrioCoreTests.SettingsWindowFrame.\(UUID().uuidString)"
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suiteName))
@@ -358,31 +358,6 @@ final class SettingsWindowControllerTests: VisibleUITestCase {
         let window = try XCTUnwrap(controller.window)
         defer { window.close() }
         XCTAssertTrue(window.isVisible)
-    }
-
-    func testShowWithSubtopicAnnouncesAndQueuesOneLeafRequest() throws {
-        let suiteName = "StatusTrioCoreTests.SettingsSubtopicRoute.\(UUID().uuidString)"
-        let defaults = try XCTUnwrap(UserDefaults(suiteName: suiteName))
-        defer { defaults.removeTestSuite(named: suiteName) }
-        let controller = SettingsWindowController(
-            store: SettingsStore(defaults: defaults),
-            statusStore: makeStatusStore(),
-            localization: Localization(defaults: defaults, preferredLanguages: ["en"]),
-            activationPolicy: AppActivationPolicy(application: SettingsActivationPolicyApplicationSpy()),
-            showIconGuide: {}
-        )
-        let request = expectation(forNotification: .settingsSelectSection, object: nil)
-
-        controller.show(subtopic: .appIconRing)
-        wait(for: [request], timeout: 1)
-
-        let window = try XCTUnwrap(controller.window)
-        defer { window.close() }
-        XCTAssertTrue(window.isVisible)
-        // The category and its leaf are consumed together, so a second read
-        // yields nothing rather than leaking a stale request into the next open.
-        XCTAssertNil(controller.takePendingSection())
-        XCTAssertNil(controller.takePendingSubtopic())
     }
 
     #if DEBUG

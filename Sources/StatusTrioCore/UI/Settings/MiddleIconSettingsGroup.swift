@@ -3,6 +3,9 @@ import SwiftUI
 
 struct MiddleIconSettingsGroup: View {
     @ObservedObject var store: SettingsStore
+    /// Resolves the icon being edited: the main icon's store context, or one
+    /// instance's context. Only the three layers come from here.
+    @ObservedObject var context: IconEditorContextBox
     let statusStore: SystemStatusStore
     /// Omitted on the dedicated "Middle Icon" page, where the page title already
     /// names the section; kept when the group sits among the other icon groups.
@@ -11,57 +14,66 @@ struct MiddleIconSettingsGroup: View {
     @State private var showsNetworkIconOptions = false
     @State private var showsCustomIconPicker = false
 
+    /// The layered fields of the icon this group edits.
+    private var editor: any IconEditorContext { context.context }
+
     var body: some View {
         SettingsGroup(showsGroupTitle ? localization.string(.settingsMiddleIconTitle) : nil) {
             sourcePicker
-            LocalIconPluginSlotPicker(slot: .center, store: store)
-
-            // This divider follows the full-width picker (no leading icon
-            // column), so align it with the picker's content edge instead of the
-            // icon-row inset that would leave a gap on the left.
+            // The size scales every middle content (Wi-Fi, Bluetooth, input
+            // source, numeric readings), so it lives with the source choice
+            // rather than on the generic appearance tab.
             SettingsDivider(inset: SettingsMetrics.rowPaddingH)
             middleIconSizeRow
+                .settingsRowAnchor("appIcon.middleIconSize")
+            LocalIconPluginSlotPicker(
+                slot: .center,
+                store: store,
+                showsSharedAppearanceControls: editor.showsSharedAppearanceControls
+            )
 
-            if store.connectionCenterSource == .customIcon {
+            if editor.connectionCenterSource == .customIcon {
                 SettingsDivider()
                 customIconEditRow
             }
 
-            if store.connectionCenterSource == .network {
+            if editor.connectionCenterSource == .network {
                 SettingsDivider()
                 connectionStyleDisclosure
             }
 
-            if store.connectionCenterSource == .bluetoothDevice {
+            if editor.connectionCenterSource == .bluetoothDevice {
                 SettingsDivider()
-                MiddleBluetoothIconOptions(store: store, statusStore: statusStore,
+                MiddleBluetoothIconOptions(store: store, context: context, statusStore: statusStore,
                                            bluetoothDevices: statusStore.bluetoothDevices)
             }
 
-            if store.connectionCenterSource == .inputSource {
+            if editor.connectionCenterSource == .inputSource {
                 SettingsDivider()
                 inputSourceMarkerRow
+                inputSourceCaseRow
             }
 
-            if store.connectionCenterSource == .hardwareMetric {
+            if editor.connectionCenterSource == .hardwareMetric {
                 SettingsDivider()
                 centerMetricPicker
             }
 
-            if store.connectionCenterSource != .network {
+            if editor.connectionCenterSource != .network {
                 SettingsDivider()
                 SettingsToggleRow(
                     symbol: "wifi.exclamationmark", tint: .orange,
                     title: localization.string(.settingsMiddleIconNetworkWarnings),
                     subtitle: localization.string(.settingsMiddleIconNetworkWarningsDescription),
-                    isOn: $store.prioritizesNetworkErrors
+                    isOn: context.binding(get: { $0.prioritizesNetworkErrors },
+                                          write: { $0.prioritizesNetworkErrors = $1 })
                 )
                 .accessibilityIdentifier("appIcon.networkWarnings")
             }
         }
         .sheet(isPresented: $showsCustomIconPicker) {
             MenuBarLeadingIconPicker(
-                spec: store.connectionCenterCustomIcon,
+                spec: editor.centerCustomIcon,
                 localization: localization,
                 onChange: { applyCustomIcon($0) },
                 titleKey: .settingsMiddleIconCustomPicker
@@ -74,7 +86,7 @@ struct MiddleIconSettingsGroup: View {
     /// does not force a modal. Removing the glyph keeps Custom selected and the
     /// centre falls back to the network glyph until another icon is picked.
     private func applyCustomIcon(_ icon: MenuBarIconSpec?) {
-        store.connectionCenterCustomIcon = icon.flatMap { SettingsStore.drawableCenterCustomIcon($0) }
+        editor.centerCustomIcon = icon.flatMap { SettingsStore.drawableCenterCustomIcon($0) }
     }
 
     private var customIconEditRow: some View {
@@ -98,7 +110,7 @@ struct MiddleIconSettingsGroup: View {
 
     @ViewBuilder
     private var customIconGlyph: some View {
-        switch store.connectionCenterCustomIcon?.source {
+        switch editor.centerCustomIcon?.source {
         case let .sfSymbol(name):
             Image(systemName: name)
                 .font(.system(size: 14))
@@ -116,7 +128,7 @@ struct MiddleIconSettingsGroup: View {
     }
 
     private var customIconSubtitle: String {
-        guard let icon = store.connectionCenterCustomIcon else {
+        guard let icon = editor.centerCustomIcon else {
             return localization.string(.settingsMiddleIconCustomIconEmpty)
         }
         switch icon.source {
@@ -128,28 +140,29 @@ struct MiddleIconSettingsGroup: View {
     }
 
     /// One shared size for every middle content: Wi-Fi, Bluetooth, input source
-    /// and the numeric modes all follow this value.
+    /// and the numeric modes all follow this value. Per icon: the main icon
+    /// reads the store, a ring instance its own layered field.
     private var middleIconSizeRow: some View {
         SettingsRow(
-            "circle.inset.filled",
-            tint: .indigo,
+            "circle.circle",
+            tint: .teal,
             title: localization.string(.settingsMiddleIconSize),
             subtitle: localization.string(.settingsMiddleIconSizeDescription)
         ) {
             HStack(spacing: 8) {
                 Slider(
                     value: Binding(
-                        get: { store.wifiSymbolScale },
-                        set: { store.setWiFiSymbolScaleFromSlider(round($0 * 20) / 20) }
+                        get: { editor.wifiSymbolScale },
+                        set: { editor.wifiSymbolScale = ($0 * 20).rounded() / 20 }
                     ),
                     in: SettingsStore.wifiSymbolScaleRange
                 )
                 .frame(width: 130)
                 .controlSize(.small)
                 .accessibilityLabel(localization.string(.settingsMiddleIconSize))
-                .accessibilityValue("\(Int(round(store.wifiSymbolScale * 100)))%")
+                .accessibilityValue("\(Int(editor.wifiSymbolScale * 100))%")
 
-                Text("\(Int(round(store.wifiSymbolScale * 100)))%")
+                Text("\(Int(editor.wifiSymbolScale * 100))%")
                     .font(.system(size: 12, design: .monospaced))
                     .foregroundStyle(.secondary)
                     .frame(width: 44, alignment: .trailing)
@@ -175,28 +188,32 @@ struct MiddleIconSettingsGroup: View {
                     symbol: "cable.connector",
                     tint: .teal,
                     title: localization.string(.settingsNetworkWiFiIconForEthernet),
-                    isOn: $store.showsWiFiIconForEthernet
+                    isOn: context.binding(get: { $0.showsWiFiIconForEthernet },
+                                          write: { $0.showsWiFiIconForEthernet = $1 })
                 )
                 SettingsDivider()
                 SettingsToggleRow(
                     symbol: "personalhotspot",
                     tint: .blue,
                     title: localization.string(.settingsNetworkWiFiIconForHotspot),
-                    isOn: $store.showsWiFiIconForHotspot
+                    isOn: context.binding(get: { $0.showsWiFiIconForHotspot },
+                                          write: { $0.showsWiFiIconForHotspot = $1 })
                 )
                 SettingsDivider()
                 SettingsToggleRow(
                     symbol: "network",
                     tint: .purple,
                     title: localization.string(.settingsNetworkWiFiIconForTemporaryConnection),
-                    isOn: $store.showsWiFiIconForTemporaryConnection
+                    isOn: context.binding(get: { $0.showsWiFiIconForTemporaryConnection },
+                                          write: { $0.showsWiFiIconForTemporaryConnection = $1 })
                 )
                 SettingsDivider()
                 SettingsToggleRow(
                     symbol: "antenna.radiowaves.left.and.right",
                     tint: .indigo,
                     title: localization.string(.settingsNetworkWiFiIconForInternetSharing),
-                    isOn: $store.showsWiFiIconForInternetSharing
+                    isOn: context.binding(get: { $0.showsWiFiIconForInternetSharing },
+                                          write: { $0.showsWiFiIconForInternetSharing = $1 })
                 )
             }
         }
@@ -212,19 +229,21 @@ struct MiddleIconSettingsGroup: View {
             descriptionText: localization.string(.settingsMiddleIconDescription),
             choicesAccessibilityLabel: localization.string(.settingsMiddleIconSource),
             accessibilityIdentifier: "appIcon.middleSource",
-            footnoteText: store.connectionCenterSource == .chargingStatus
+            footnoteText: editor.connectionCenterSource == .chargingStatus
                 ? localization.string(.settingsMiddleIconChargingStatusDescription)
                 : nil,
-            selection: $store.connectionCenterSource,
+            selection: context.binding(get: { $0.connectionCenterSource },
+                                       write: { $0.connectionCenterSource = $1 }),
             options: ConnectionCenterSource.allCases,
             caption: { sourceLabel($0) },
             preview: {
                 MiddleIconSourcePreview(
                     source: $0,
-                    customIcon: store.connectionCenterCustomIcon
+                    customIcon: editor.centerCustomIcon
                 )
             }
         )
+        .settingsRowAnchor("appIcon.middleSource")
     }
 
     private func sourceLabel(_ source: ConnectionCenterSource) -> String {
@@ -248,11 +267,11 @@ struct MiddleIconSettingsGroup: View {
     /// level), so every numeric reading is reachable from this page.
     private var centerMetricPicker: some View {
         SettingsGroupedMenuRow(
-            symbol: store.connectionCenterMetric.systemImage,
+            symbol: editor.centerMetric.systemImage,
             tint: .purple,
             title: localization.string(.settingsMiddleIconMetric),
             subtitle: localization.string(.settingsMiddleIconMetricDescription),
-            selection: $store.connectionCenterMetric,
+            selection: context.binding(get: { $0.centerMetric }, write: { $0.centerMetric = $1 }),
             groups: centerMetricGroups,
             label: { localization.string($0.titleKey) }
         )
@@ -261,7 +280,7 @@ struct MiddleIconSettingsGroup: View {
 
     private var centerMetricGroups: [(title: String, options: [HardwareMonitorMetric])] {
         let cpu: [HardwareMonitorMetric] = store.hardwareTemperatureMonitoringEnabled
-            ? [.cpuUsage, .cpuTemperature] : [.cpuUsage]
+            ? [.cpuUsage, .cpuTemperature, .cpuFrequency] : [.cpuUsage, .cpuFrequency]
         let gpu: [HardwareMonitorMetric] = store.hardwareTemperatureMonitoringEnabled
             ? [.gpuUsage, .gpuTemperature] : [.gpuUsage]
         return [
@@ -285,10 +304,8 @@ struct MiddleIconSettingsGroup: View {
         ) {
             Picker(
                 localization.string(.settingsInputSourceMarker),
-                selection: Binding(
-                    get: { store.inputSourceMarkerStyle },
-                    set: { store.inputSourceMarkerStyle = $0 }
-                )
+                selection: context.binding(get: { $0.inputSourceMarkerStyle },
+                                           write: { $0.inputSourceMarkerStyle = $1 })
             ) {
                 ForEach(InputSourceMarkerStyle.allCases) { style in
                     Text(localization.string(style.titleKey)).tag(style)
@@ -301,11 +318,40 @@ struct MiddleIconSettingsGroup: View {
             .accessibilityIdentifier("appIcon.inputSourceMarker")
         }
     }
+
+    /// How the middle icon draws the letter case for English keyboard layouts.
+    /// The fixed-letter and off modes stop the Caps Lock / Shift observer.
+    private var inputSourceCaseRow: some View {
+        SettingsRow(
+            // `textformat*` symbols switch to localized glyphs in the Chinese
+            // UI (格式 / 大小 / 甲乙丙). The boxed A keeps the letter literal.
+            "a.square",
+            tint: .blue,
+            title: localization.string(.settingsInputSourceCase),
+            subtitle: localization.string(.settingsInputSourceCaseDescription)
+        ) {
+            Picker(
+                localization.string(.settingsInputSourceCase),
+                selection: context.binding(get: { $0.inputSourceCaseDisplay },
+                                           write: { $0.inputSourceCaseDisplay = $1 })
+            ) {
+                ForEach(InputSourceCaseDisplay.allCases) { display in
+                    Text(localization.string(display.titleKey)).tag(display)
+                }
+            }
+            .pickerStyle(.menu)
+            .labelsHidden()
+            .settingsMenuPickerWidth()
+            .accessibilityLabel(localization.string(.settingsInputSourceCase))
+            .accessibilityIdentifier("appIcon.inputSourceCaseDisplay")
+        }
+    }
 }
 
 /// A demand owner exists only while the Bluetooth source's controls are visible.
 private struct MiddleBluetoothIconOptions: View {
     @ObservedObject var store: SettingsStore
+    @ObservedObject var context: IconEditorContextBox
     let statusStore: SystemStatusStore
     @ObservedObject var bluetoothDevices: BluetoothDeviceController
     @EnvironmentObject private var localization: Localization
@@ -360,14 +406,13 @@ private struct MiddleBluetoothIconOptions: View {
             "headphones",
             tint: .blue,
             title: localization.string(.settingsBluetoothIconChoice),
-            subtitle: localization.string(.settingsBluetoothIconChoiceDescription)
+            subtitle: localization.string(.settingsBluetoothIconChoiceDescription),
+            subtitlePlacement: .bottom
         ) {
             Picker(
                 localization.string(.settingsBluetoothIconChoice),
-                selection: Binding(
-                    get: { store.bluetoothAudioIconChoice },
-                    set: { store.bluetoothAudioIconChoice = $0 }
-                )
+                selection: context.binding(get: { $0.bluetoothAudioIconChoice },
+                                           write: { $0.bluetoothAudioIconChoice = $1 })
             ) {
                 ForEach(IconPresentationResourceResolver.availableBluetoothAudioIconChoices) { choice in
                     Label(
@@ -398,6 +443,7 @@ private struct MiddleBluetoothIconOptions: View {
         SettingsRow(
             title: localization.string(.settingsBluetoothNetworkIconSourceGroup),
             subtitle: localization.string(.settingsBluetoothNetworkIconSourceAudioDescription),
+            subtitlePlacement: .bottom,
             leading: { SettingsIcon(symbol: selectedOption.symbolName, tint: .blue) }
         ) {
             Picker(

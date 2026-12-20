@@ -48,6 +48,13 @@ enum SettingsPreferenceCatalog {
                 let prepared = prepareBatteryColors(roles)
                 result[key] = .object(prepared.values)
                 warnings.append(contentsOf: prepared.warnings)
+            } else if key == "menuBarGroups" {
+                if let config = decodeMenuBarGroups(value) {
+                    result[key] = encodeMenuBarGroups(config)
+                } else {
+                    result[key] = encodeMenuBarGroups(.initial)
+                    warnings.append("Invalid preference; using default: \(key)")
+                }
             } else if preference.isValid(value) {
                 result[key] = value
             } else {
@@ -165,6 +172,7 @@ enum SettingsPreferenceCatalog {
                         default: SettingsStore.defaultConnectionCenterMetric,
                         allowed: HardwareMonitorMetric.allCases),
             enumeration("inputSourceMarkerStyle", \.inputSourceMarkerStyle, default: .systemIcon),
+            enumeration("inputSourceCaseDisplay", \.inputSourceCaseDisplay, default: .follow),
             boolean("prioritizesNetworkErrors", \.prioritizesNetworkErrors, default: true),
             bluetoothColorPreference,
             // Deliberately excluded: the AirPods ring arc colours (left / right /
@@ -187,6 +195,7 @@ enum SettingsPreferenceCatalog {
             enumeration("metricBottomIndicatorStyle", \.metricBottomIndicatorStyle,
                         default: SettingsStore.defaultMetricBottomIndicatorStyle),
             enumeration("ringStrokeStyle", \.ringStrokeStyle, default: SettingsStore.defaultRingStrokeStyle),
+            enumeration("ringShape", \.ringShape, default: SettingsStore.defaultRingShape),
             slotBindingsPreference
         ]
     }
@@ -258,6 +267,7 @@ enum SettingsPreferenceCatalog {
             popupOrderPreference,
             enabledSectionsPreference,
             menuBarInstancesPreference,
+            menuBarGroupsPreference,
             boolean("popupPanelScrollAdjustsVolume", \.popupPanelScrollAdjustsVolume,
                     default: SettingsStore.defaultPopupPanelScrollAdjustsVolume),
             boolean("popupPanelScrollWheelAdjustsSliders", \.popupPanelScrollWheelAdjustsSliders,
@@ -265,6 +275,8 @@ enum SettingsPreferenceCatalog {
             boolean("returnsToSummaryOnOpen", \.returnsToSummaryOnOpen, default: false),
             enumeration("quickActionColumns", \.quickActionColumns, default: .four),
             enumeration("quickActionTileHeight", \.quickActionTileHeight, default: .standard),
+            boolean("appearanceToggleKeepsAutomatic", \.appearanceToggleKeepsAutomatic, default: false),
+            boolean("cleanKeyboardBlocksPointer", \.cleanKeyboardBlocksPointer, default: false),
             boolean("showsPanelDetailsAlongside", \.showsPanelDetailsAlongside, default: false),
             boolean("showsPanelOnHover", \.showsPanelOnHover, default: false),
             enumeration("panelOpenAnimation", \.panelOpenAnimation, default: .fade,
@@ -374,6 +386,7 @@ enum SettingsPreferenceCatalog {
             enabledHardwareSummaryMetricsPreference,
             enumeration("memoryRingDisplayMode", \.memoryRingDisplayMode,
                         default: .used, allowed: MemoryRingDisplayMode.allCases),
+            boolean("includesPurgeableInMemoryUsed", \.includesPurgeableInMemoryUsed, default: false),
             enumeration("ssdRingDisplayMode", \.ssdRingDisplayMode,
                         default: .used, allowed: RingValueDisplayMode.allCases),
             boolean("hardwareRingSplitGapProgress", \.hardwareRingSplitGapProgress, default: false),
@@ -632,7 +645,7 @@ enum SettingsPreferenceCatalog {
     }
 
     private static func validBatteryColor(_ raw: String) -> Bool {
-        if raw == "system" { return true }
+        if raw == "system" || raw == "primary" { return true }
         if raw.hasPrefix("preset:") {
             return BatteryStatusColorPreset(rawValue: String(raw.dropFirst("preset:".count))) != nil
         }
@@ -710,6 +723,8 @@ enum SettingsPreferenceCatalog {
         encoder.outputFormatting = [.sortedKeys]
         let decoder = JSONDecoder()
         func encode(_ config: MenuBarInstancesConfiguration) -> Value {
+            // Instances encode both the complete nested payload and the flat
+            // v1.12 text projection, so a new backup remains downgrade-readable.
             guard let data = try? encoder.encode(config), let text = String(data: data, encoding: .utf8) else {
                 return .string("")
             }
@@ -718,12 +733,11 @@ enum SettingsPreferenceCatalog {
         func decode(_ value: Value) -> MenuBarInstancesConfiguration? {
             guard case .string(let text) = value,
                   let data = text.data(using: .utf8),
-                  var config = try? decoder.decode(MenuBarInstancesConfiguration.self, from: data) else {
+                  let config = try? decoder.decode(MenuBarInstancesConfiguration.self, from: data) else {
                 return nil
             }
             guard config.instances.count <= 20 else { return nil }
-            config = config.validated().config
-            return config
+            return MenuBarInstancesPersistence.withoutLegacyStamp(config).validated().config
         }
         return Preference(
             key: "menuBarInstances",
@@ -735,6 +749,48 @@ enum SettingsPreferenceCatalog {
                 store.menuBarInstances = config
             }
         )
+    }
+
+    /// Merged menu-bar items (issue #454).
+    ///
+    /// Exported alongside `menuBarInstances` because a group references its
+    /// members by instance id and the instance document preserves those ids, so
+    /// a transferred document restores the same grouping instead of silently
+    /// un-merging everything. The auto-join preference and explicit independent
+    /// choices travel in this same payload, so importing never runs a bulk move.
+    private static var menuBarGroupsPreference: Preference {
+        Preference(
+            key: "menuBarGroups",
+            defaultValue: encodeMenuBarGroups(.initial),
+            read: { encodeMenuBarGroups($0.menuBarGroups) },
+            isValid: { decodeMenuBarGroups($0) != nil },
+            write: { value, store in
+                guard let config = decodeMenuBarGroups(value) else { return }
+                let liveInstanceIDs = Set(store.menuBarInstances.instances.map(\.id))
+                store.menuBarGroups = config.validated(liveInstanceIDs: liveInstanceIDs).config
+            }
+        )
+    }
+
+    private static func encodeMenuBarGroups(_ config: MenuBarGroupsConfiguration) -> Value {
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.sortedKeys]
+        guard let data = try? encoder.encode(config),
+              let text = String(data: data, encoding: .utf8) else {
+            return .string("")
+        }
+        return .string(text)
+    }
+
+    private static func decodeMenuBarGroups(_ value: Value) -> MenuBarGroupsConfiguration? {
+        guard case .string(let text) = value,
+              let data = text.data(using: .utf8),
+              let config = try? JSONDecoder().decode(MenuBarGroupsConfiguration.self, from: data) else {
+            return nil
+        }
+        // `validated()` preserves the default and up to ten custom groups, so an oversized import is
+        // repaired instead of falling back to an empty configuration.
+        return config.validated().config
     }
 
     /// Per-ring visibility for the status-panel summary, exported so a transfer

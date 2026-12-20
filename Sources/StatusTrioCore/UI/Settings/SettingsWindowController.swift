@@ -34,10 +34,8 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
     /// takes it, because the first presentation posts its notification before
     /// the SwiftUI view necessarily exists.
     private var pendingSection: SettingsView.Section?
-    /// The leaf within `pendingSection` when a caller wants a specific subpage
-    /// rather than the category's default one.
-    private var pendingSubtopic: SettingsSubtopic?
-    /// The menu-bar instance to select when opening the instances tab.
+    /// The menu-bar instance to select when opening the page that owns it:
+    /// the text-instance page for `.lines`, the App Icon page for `.ring`.
     private var pendingMenuBarInstanceID: UUID?
 
     init(
@@ -128,8 +126,8 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
         show(section: nil)
     }
 
-    /// Development-only test affordance: restore the default content size and
-    /// centre the window, then let the window's frame autosave keep it.
+    /// Restore the default content size and centre the window, then let the
+    /// window's frame autosave keep it.
     private func resetWindowSize() {
         guard let window else { return }
         let contentSize = SettingsView.defaultContentSize(
@@ -139,28 +137,44 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
         window.center()
     }
 
-    func show(section: SettingsView.Section?, menuBarInstanceID: UUID?) {
-        show(section: section, subtopic: nil, menuBarInstanceID: menuBarInstanceID)
+    /// Resolves a page request that may carry a menu-bar instance.
+    ///
+    /// A ring instance is edited on the App Icon page now, so its deep link is
+    /// redirected there while the id is kept for the page's selection. A text
+    /// instance keeps the Menu Bar Layout page. Any other section has no
+    /// instance selection and drops a stray id, so it cannot leak into the next
+    /// page that opens.
+    static func resolvedRoute(
+        section: SettingsView.Section?,
+        menuBarInstanceID: UUID?,
+        instances: [MenuBarInstance]
+    ) -> (section: SettingsView.Section?, menuBarInstanceID: UUID?) {
+        guard section == .menuBarInstances else {
+            return (section, nil)
+        }
+        guard let id = menuBarInstanceID,
+              instances.first(where: { $0.id == id })?.content.isRing == true else {
+            return (section, menuBarInstanceID)
+        }
+        return (.appIcon, id)
     }
 
-    /// Shows the window and, when requested, reveals one sidebar tab. The
+    /// Shows the window and, when requested, reveals one sidebar page. The
     /// status panel uses this to open the app's own battery settings.
-    func show(section: SettingsView.Section?) {
-        show(section: section, subtopic: nil, menuBarInstanceID: nil)
-    }
-
-    /// Shows the window and opens one leaf subpage. Existing callers that only
-    /// know the category keep using `show(section:)`, which maps to the
-    /// category's default (or last visited) leaf.
-    func show(subtopic: SettingsSubtopic) {
-        show(section: subtopic.section, subtopic: subtopic, menuBarInstanceID: nil)
-    }
-
-    func show(section: SettingsView.Section?, subtopic: SettingsSubtopic?, menuBarInstanceID: UUID? = nil) {
-        if let section {
+    ///
+    /// A menu-bar-instance deep link whose id is a ring instance opens the App
+    /// Icon page instead: ring editors live there now, and the text-instance
+    /// page only lists `.lines` rows. The queued id is kept so that page can
+    /// select the requested ring.
+    func show(section: SettingsView.Section?, menuBarInstanceID: UUID? = nil) {
+        let route = Self.resolvedRoute(
+            section: section,
+            menuBarInstanceID: menuBarInstanceID,
+            instances: store.menuBarInstances.instances
+        )
+        if let section = route.section {
             pendingSection = section
-            pendingSubtopic = subtopic?.section == section ? subtopic : nil
-            pendingMenuBarInstanceID = section == .menuBarInstances ? menuBarInstanceID : nil
+            pendingMenuBarInstanceID = route.menuBarInstanceID
         }
         dockActivationLogger.notice("Settings.show existing=\(self.window != nil)")
         let window = window ?? makeWindow()
@@ -200,6 +214,16 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
         }
     }
 
+    /// Reads the queued instance without clearing it.
+    ///
+    /// Both instance pages receive the same section notification, including the
+    /// page that is about to be replaced. Each page checks this id against its
+    /// own rows first and only then calls `takePendingMenuBarInstanceID()`, so a
+    /// link meant for one page cannot be swallowed by the other.
+    func peekPendingMenuBarInstanceID() -> UUID? {
+        pendingMenuBarInstanceID
+    }
+
     /// Called by `SettingsView` on appear and when the tab notification fires.
     func takePendingMenuBarInstanceID() -> UUID? {
         defer { pendingMenuBarInstanceID = nil }
@@ -209,12 +233,6 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
     func takePendingSection() -> SettingsView.Section? {
         defer { pendingSection = nil }
         return pendingSection
-    }
-
-    /// The leaf requested alongside `takePendingSection`, if any.
-    func takePendingSubtopic() -> SettingsSubtopic? {
-        defer { pendingSubtopic = nil }
-        return pendingSubtopic
     }
 
     func windowWillClose(_ notification: Notification) {
@@ -286,6 +304,16 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
         )
     }
 
+    /// Clamps a proposed live-resize frame width to the drag floor. The window
+    /// may be dragged below the open minimum (1000 pt) but never below 900 pt.
+    static func frameSizeClampedToDragMinimum(_ size: NSSize) -> NSSize {
+        NSSize(width: max(size.width, SettingsView.dragMinimumWidth), height: size.height)
+    }
+
+    func windowWillResize(_ sender: NSWindow, to frameSize: NSSize) -> NSSize {
+        Self.frameSizeClampedToDragMinimum(frameSize)
+    }
+
     private func makeWindow() -> NSWindow {
         let contentSize = SettingsView.defaultContentSize(for: NSScreen.main?.visibleFrame)
         // SettingsWindow handles the editing shortcuts (⌘V/⌘C/⌘X/⌘A/⌘Z): the
@@ -293,15 +321,15 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
         let window = SettingsWindow(
             contentRect: NSRect(origin: .zero, size: contentSize),
             // `.resizable` gives the green title-bar button its zoom/full-screen
-            // behaviour and lets the user drag the edges. The minimum content
-            // size keeps the fixed sidebar and detail controls from colliding
-            // (#304).
+            // behaviour and lets the user drag the edges. The content minimum is
+            // the live-drag floor (900); opening the window still raises it to
+            // `SettingsView.minimumWidth` (1000).
             styleMask: [.titled, .closable, .resizable, .fullSizeContentView],
             backing: .buffered,
             defer: false
         )
         window.contentMinSize = NSSize(
-            width: SettingsView.minimumWidth,
+            width: SettingsView.dragMinimumWidth,
             height: SettingsView.minimumHeight
         )
         // Standard macOS full-screen support for a resizable, titled window.
@@ -320,7 +348,7 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
                 legacyChargeLimit: legacyChargeLimit,
                 onShowIconGuide: showIconGuide,
                 consumePendingSection: { [weak self] in self?.takePendingSection() },
-                consumePendingSubtopic: { [weak self] in self?.takePendingSubtopic() },
+                peekPendingMenuBarInstanceID: { [weak self] in self?.peekPendingMenuBarInstanceID() },
                 consumePendingMenuBarInstance: { [weak self] in self?.takePendingMenuBarInstanceID() },
                 onResetWindowSize: { [weak self] in self?.resetWindowSize() }
             )

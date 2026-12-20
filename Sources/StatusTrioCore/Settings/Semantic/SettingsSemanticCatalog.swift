@@ -256,9 +256,28 @@ enum SettingsSemanticCatalog {
             d.provider = "core"
         },
 
+        // Group membership is edited against live instance IDs, never as a raw profile map.
+        pref("icon.menuBarGroups.autoJoin", "新实例自动加入默认分组", "icon", .boolean,
+             "设置新实例的初始归属。已有实例仅在用户确认批量调整后改变。") { d in
+            d.uiPath = "设置 › 菜单栏分组 › 新实例自动加入默认分组"
+            d.storageKey = MenuBarGroupsPersistence.defaultsKey
+            d.defaultValue = .bool(false)
+            d.accessPolicy = .transferable
+            d.performanceImpact = SettingsPerformanceImpact.none
+            d.provider = "core"
+        },
+        pref("icon.menuBarGroups.membership", "所属分组", "icon", .map,
+             "菜单栏实例和图标实例可独立显示或加入一个分组，组内间隙可调。主图标始终属于默认分组。") { d in
+            d.uiPath = "设置 › 菜单栏实例或图标实例 › 所属分组"
+            d.storageKey = MenuBarGroupsPersistence.defaultsKey
+            d.accessPolicy = SettingsAccessPolicy(transferable: true)
+            d.performanceImpact = SettingsPerformanceImpact.none
+            d.keywords = ["间隙", "独立显示", "默认分组"]
+        },
+
         // ---- Icon / outer ring / center / footer ----
         pref("icon.outerRing.source", "外环来源", "icon", .enumeration, "菜单栏图标外环显示的内容。") { d in
-            d.uiPath = "设置 › 图标 › 外环来源"
+            d.uiPath = "设置 › 应用图标 › 外环来源"
             d.options = [
                 opt("systemBattery", "Mac 电池"),
                 opt("airPodsBattery", "AirPods 电池"),
@@ -269,7 +288,7 @@ enum SettingsSemanticCatalog {
             d.provider = "core"
         },
         pref("icon.outerRing.hardware.layout", "硬件外环布局", "icon", .enumeration, "硬件监控外环的画法：单环一个指标，双环一主一副。") { d in
-            d.uiPath = "设置 › 图标 › 硬件外环 › 布局"
+            d.uiPath = "设置 › 应用图标 › 硬件外环 › 布局"
             d.options = [opt("single", "单环"), opt("dual", "双环")]
             d.defaultValue = s("single")
             d.effectiveWhen = .equals(preference: "icon.outerRing.source", value: s("hardwareMonitor"))
@@ -277,7 +296,7 @@ enum SettingsSemanticCatalog {
             d.provider = "core"
         },
         pref("icon.outerRing.hardware.topContent", "硬件外环顶部标识", "icon", .enumeration, "硬件外环顶部标识显示的内容（自动/隐藏/电量/充电/内存压力），供开发 Profile 把顶部标识直接置于要测试的状态。") { d in
-            d.uiPath = "设置 › 图标 › 硬件外环 › 顶部标识"
+            d.uiPath = "设置 › 应用图标 › 硬件外环 › 顶部标识"
             d.options = [
                 opt("automatic", "自动"), opt("hidden", "隐藏"),
                 opt("batteryPercentage", "电池电量"), opt("chargingIndicator", "充电指示"),
@@ -290,7 +309,7 @@ enum SettingsSemanticCatalog {
             d.provider = "core"
         },
         pref("icon.outerRing.hardware.primaryMetric", "硬件外环主要指标", "icon", .enumeration, "硬件外环的主指标。") { d in
-            d.uiPath = "设置 › 图标 › 硬件外环 › 主要指标"
+            d.uiPath = "设置 › 应用图标 › 硬件外环 › 主要指标"
             d.optionsProvider = "hardware.ringMetrics"
             d.effectiveWhen = .equals(preference: "icon.outerRing.source", value: s("hardwareMonitor"))
             d.constraints = [
@@ -306,7 +325,7 @@ enum SettingsSemanticCatalog {
             d.provider = "core"
         },
         pref("icon.outerRing.hardware.secondaryMetric", "硬件外环次要指标", "icon", .enumeration, "硬件外环的副指标（仅双环布局生效）。") { d in
-            d.uiPath = "设置 › 图标 › 硬件外环 › 次要指标"
+            d.uiPath = "设置 › 应用图标 › 硬件外环 › 次要指标"
             d.optionsProvider = "hardware.ringMetrics"
             d.effectiveWhen = .allOf([
                 .equals(preference: "icon.outerRing.source", value: s("hardwareMonitor")),
@@ -316,7 +335,7 @@ enum SettingsSemanticCatalog {
             d.provider = "core"
         },
         pref("icon.outerRing.hardware.ringSlots", "启用的硬件圆环", "icon", .set, "状态面板硬件摘要中启用的圆环（CPU/GPU/RAM/SSD）。至少保留一个；如需隐藏全部圆环请关闭“显示硬件圆环”，不要清空集合。") { d in
-            d.uiPath = "设置 › 图标 › 硬件外环 › 圆环"
+            d.uiPath = "设置 › 应用图标 › 硬件外环 › 圆环"
             d.options = [opt("cpu", "CPU"), opt("gpu", "GPU"), opt("ram", "内存"), opt("ssd", "SSD")]
             d.constraints = [
                 SettingsConstraint(kind: .minimumCount, resolution: .reject, message: "至少保留一个硬件圆环。", min: 1)
@@ -326,12 +345,12 @@ enum SettingsSemanticCatalog {
             d.provider = "core"
         },
         pref("icon.outerRing.hardware.memoryPressureColors", "内存压力颜色", "icon", .map, "顶部标识与底部指示器共用的内存压力三档颜色（正常/警告/严重）；默认沿用历史绿/橙/红，改一处两处同时生效。") { d in
-            d.uiPath = "设置 › 图标 › 硬件外环 › 内存压力颜色"
+            d.uiPath = "设置 › 应用图标 › 硬件外环 › 内存压力颜色"
             d.storageKey = "hardwareRingConfigurationV1"
             d.accessPolicy = describedNotWritable
         },
         pref("icon.center.source", "中间槽来源", "icon", .enumeration, "菜单栏与 Dock 共享的中间槽内容来源。") { d in
-            d.uiPath = "设置 › 图标 › 中间来源"
+            d.uiPath = "设置 › 应用图标 › 中间来源"
             d.options = [
                 opt("network", "网络"),
                 opt("bluetoothDevice", "蓝牙设备"),
@@ -366,7 +385,7 @@ enum SettingsSemanticCatalog {
             d.provider = "core"
         },
         pref("icon.footer.source", "底部指标来源", "icon", .enumeration, "图标下方指示条报告的数量来源。") { d in
-            d.uiPath = "设置 › 图标 › 底部指标"
+            d.uiPath = "设置 › 应用图标 › 底部指标"
             d.options = [
                 opt("volume", "音量"),
                 opt("wifi", "Wi-Fi 信号"),
@@ -379,7 +398,7 @@ enum SettingsSemanticCatalog {
             d.provider = "core"
         },
         pref("icon.footer.metric", "底部指标的具体指标", "icon", .enumeration, "底部指标来源选择“硬件指标”时，具体显示哪个指标。") { d in
-            d.uiPath = "设置 › 图标 › 底部指标 › 指标"
+            d.uiPath = "设置 › 应用图标 › 底部指标 › 指标"
             d.optionsProvider = "hardware.ringMetrics"
             d.effectiveWhen = .equals(preference: "icon.footer.source", value: s("metric"))
             d.storageKey = "bottomIndicatorMetric"
@@ -816,6 +835,20 @@ enum SettingsSemanticCatalog {
             d.accessPolicy = .transferable
             d.provider = "core"
         },
+        pref("quickActions.appearanceKeepsAutomatic", "切换深色模式时保留「自动」外观", "battery", .boolean, "「自动」外观下，点击深色模式开关为临时切换：只改变当前深浅色，不关闭「自动」，之后仍由系统的自动计划切换。关闭此项后，点击会把外观固定为浅色或深色。") { d in
+            d.uiPath = "设置 › 快捷操作 › 面板"
+            d.defaultValue = b(false)
+            d.storageKey = "appearanceToggleKeepsAutomatic"
+            d.accessPolicy = .transferable
+            d.provider = "core"
+        },
+        pref("quickActions.cleanKeyboardBlocksPointer", "清理键盘时同时屏蔽触控板", "battery", .boolean, "开启后，清洁键盘期间会忽略触控板与鼠标的点击、拖动和滚动，避免擦拭时误触；按住 Esc 3 秒仍可退出清洁。CGEvent 无法区分触控板与鼠标，因此两者会一起被屏蔽。") { d in
+            d.uiPath = "设置 › 快捷操作 › 键盘清洁"
+            d.defaultValue = b(false)
+            d.storageKey = "cleanKeyboardBlocksPointer"
+            d.accessPolicy = .transferable
+            d.provider = "core"
+        },
         pref("keepAwake.allowLidSleepOnBattery", "使用电池时允许盒盖不睡眠", "battery", .boolean, "在电池供电时允许合盖不睡眠。具有真实系统影响。") { d in
             d.uiPath = "设置 › 快捷操作 › 电池供电"
             d.storageKey = "allowLidSleepOnBattery"
@@ -1015,35 +1048,35 @@ enum SettingsSemanticCatalog {
 
         // ---- Additional icon / network indicators ----
         pref("icon.airPods.ringUsesDualRing", "AirPods 使用双环", "icon", .boolean, "AirPods 电量使用双环显示左右耳。") { d in
-            d.uiPath = "设置 › 图标 › AirPods › 双环"
+            d.uiPath = "设置 › 应用图标 › AirPods › 双环"
             d.storageKey = "airPodsRingUsesDualRing"; d.accessPolicy = .profileSafe; d.provider = "core"
         },
         pref("icon.outerRing.hardware.splitGapProgress", "硬件环断口进度", "icon", .boolean, "硬件外环在断口处按进度绘制。") { d in
-            d.uiPath = "设置 › 图标 › 硬件外环 › 断口进度"
+            d.uiPath = "设置 › 应用图标 › 硬件外环 › 断口进度"
             d.storageKey = "hardwareRingSplitGapProgress"; d.accessPolicy = .profileSafe; d.provider = "core"
         },
         pref("icon.ring.monochromeCharging", "单色充电环", "icon", .boolean, "充电环使用单色绘制。") { d in
-            d.uiPath = "设置 › 图标 › 充电环单色"
+            d.uiPath = "设置 › 应用图标 › 充电环单色"
             d.storageKey = "monochromeChargingRing"; d.accessPolicy = .profileSafe; d.provider = "core"
         },
         pref("icon.airPods.topSymbolInRing", "AirPods 顶部符号", "icon", .boolean, "在 AirPods 环顶部显示符号。") { d in
-            d.uiPath = "设置 › 图标 › AirPods › 顶部符号"
+            d.uiPath = "设置 › 应用图标 › AirPods › 顶部符号"
             d.storageKey = "showsAirPodsTopSymbolInRing"; d.accessPolicy = .profileSafe; d.provider = "core"
         },
         pref("icon.network.wifiIconForEthernet", "以太网用 Wi-Fi 图标", "icon", .boolean, "以太网连接时使用 Wi-Fi 图标。") { d in
-            d.uiPath = "设置 › 图标 › 网络 › 以太网图标"
+            d.uiPath = "设置 › 应用图标 › 网络 › 以太网图标"
             d.storageKey = "showsWiFiIconForEthernet"; d.accessPolicy = .profileSafe; d.provider = "core"
         },
         pref("icon.network.wifiIconForHotspot", "热点用 Wi-Fi 图标", "icon", .boolean, "个人热点连接时使用 Wi-Fi 图标。") { d in
-            d.uiPath = "设置 › 图标 › 网络 › 热点图标"
+            d.uiPath = "设置 › 应用图标 › 网络 › 热点图标"
             d.storageKey = "showsWiFiIconForHotspot"; d.accessPolicy = .profileSafe; d.provider = "core"
         },
         pref("icon.network.wifiIconForInternetSharing", "共享用 Wi-Fi 图标", "icon", .boolean, "互联网共享时使用 Wi-Fi 图标。") { d in
-            d.uiPath = "设置 › 图标 › 网络 › 共享图标"
+            d.uiPath = "设置 › 应用图标 › 网络 › 共享图标"
             d.storageKey = "showsWiFiIconForInternetSharing"; d.accessPolicy = .profileSafe; d.provider = "core"
         },
         pref("icon.network.wifiIconForTemporaryConnection", "临时连接用 Wi-Fi 图标", "icon", .boolean, "临时连接时使用 Wi-Fi 图标。") { d in
-            d.uiPath = "设置 › 图标 › 网络 › 临时连接图标"
+            d.uiPath = "设置 › 应用图标 › 网络 › 临时连接图标"
             d.storageKey = "showsWiFiIconForTemporaryConnection"; d.accessPolicy = .profileSafe; d.provider = "core"
         },
 
@@ -1056,7 +1089,7 @@ enum SettingsSemanticCatalog {
             d.uiPath = "设置 › 状态面板 › 滚轮步进"
             d.unit = "%"; d.storageKey = "popupScrollWheelStepPercent"; d.accessPolicy = .profileSafe; d.provider = "core"
         },
-        pref("panel.behavior.scrollWheelAdjustsSliders", "滚轮调节滑杆", "panel", .boolean, "鼠标滚轮在音量、亮度与输入滑杆上滚动时调整数值；关闭后改为滚动面板，避免误改。") { d in
+        pref("panel.behavior.scrollWheelAdjustsSliders", "滚轮调节滑杆", "panel", .boolean, "开启后，鼠标滚轮在音量、亮度或音频输入滑杆上滚动即可调节数值；关闭后，滚轮在这些位置只滚动面板，不再调数值，避免误改。") { d in
             d.uiPath = "设置 › 状态面板 › 面板滚动 › 滚轮调节滑杆"
             d.defaultValue = b(true); d.storageKey = "popupPanelScrollWheelAdjustsSliders"; d.accessPolicy = .profileSafe; d.provider = "core"
         },
@@ -1143,42 +1176,52 @@ enum SettingsSemanticCatalog {
 
         // ---- Enumerated appearance & placement (scalar, provider-wired) ----
         pref("icon.appIconPlacement", "图标显示位置", "icon", .enumeration, "图标显示在菜单栏、Dock 或两者（Menu Bar 与 Dock 渲染同源）。") { d in
-            d.uiPath = "设置 › 图标 › 位置"
-            d.options = [opt("menuBar", "菜单栏"), opt("dock", "Dock"), opt("both", "两者")]
+            d.uiPath = "设置 › 程序坞 › 位置"
+            d.options = [opt("menuBar", "菜单栏"), opt("dock", "Dock"), opt("dockOnly", "仅程序坞"), opt("both", "两者")]
             d.storageKey = "appIconPlacement"; d.accessPolicy = .profileSafe; d.provider = "core"
         },
         pref("icon.dockIconBackground", "Dock 图标背景", "icon", .enumeration, "Dock 图标背景明暗。") { d in
-            d.uiPath = "设置 › 图标 › Dock 背景"
+            d.uiPath = "设置 › 程序坞 › Dock 背景"
             d.options = [opt("system", "跟随系统"), opt("dark", "深色"), opt("light", "浅色")]
             d.storageKey = "dockIconBackgroundPreference"; d.accessPolicy = .profileSafe; d.provider = "core"
         },
         pref("icon.airPodsRingFallback", "AirPods 环回退来源", "icon", .enumeration, "AirPods 环无数据时回退显示的内容。") { d in
-            d.uiPath = "设置 › 图标 › AirPods › 回退"
+            d.uiPath = "设置 › 应用图标 › AirPods › 回退"
             d.options = [opt("battery", "Mac 电池"), opt("hardwareMonitor", "系统监控")]
             d.storageKey = "airPodsRingFallback"; d.accessPolicy = .profileSafe; d.provider = "core"
         },
         pref("icon.cpuRingCenterContent", "CPU 环中心内容", "icon", .enumeration, "CPU 圆环中心显示温度或频率。") { d in
-            d.uiPath = "设置 › 图标 › 硬件环 › CPU 中心"
+            d.uiPath = "设置 › 应用图标 › 硬件环 › CPU 中心"
             d.options = [opt("temperature", "温度"), opt("frequency", "频率")]
             d.storageKey = "cpuRingCenterContentV1"; d.accessPolicy = .profileSafe; d.provider = "core"
         },
         pref("icon.gpuRingCenterContent", "GPU 环中心内容", "icon", .enumeration, "GPU 圆环中心显示温度或频率。") { d in
-            d.uiPath = "设置 › 图标 › 硬件环 › GPU 中心"
+            d.uiPath = "设置 › 应用图标 › 硬件环 › GPU 中心"
             d.options = [opt("temperature", "温度"), opt("frequency", "频率")]
             d.storageKey = "gpuRingCenterContentV1"; d.accessPolicy = .profileSafe; d.provider = "core"
         },
+        pref("icon.ringShape", "圆环形状", "icon", .enumeration, "外环轮廓：圆形或连续圆角的方形；菜单栏与程序坞共用。") { d in
+            d.uiPath = "设置 › 应用图标 › 形状"
+            d.options = [opt("circle", "圆形"), opt("roundedSquare", "圆角方形"), opt("square", "直角方形")]
+            d.storageKey = "ringShape"; d.accessPolicy = .profileSafe; d.provider = "core"
+        },
         pref("icon.ringStrokeStyle", "圆环描边粗细", "icon", .enumeration, "圆环描边粗细样式。") { d in
-            d.uiPath = "设置 › 图标 › 描边"
+            d.uiPath = "设置 › 应用图标 › 描边"
             d.options = [opt("light", "细"), opt("regular", "标准"), opt("bold", "粗")]
             d.storageKey = "ringStrokeStyle"; d.accessPolicy = .profileSafe; d.provider = "core"
         },
         pref("icon.inputSourceMarkerStyle", "输入源标记样式", "icon", .enumeration, "输入源指示的样式。") { d in
-            d.uiPath = "设置 › 图标 › 输入源标记"
+            d.uiPath = "设置 › 应用图标 › 输入源标记"
             d.options = [opt("systemIcon", "系统图标"), opt("script", "脚本"), opt("zhong", "中")]
             d.storageKey = "inputSourceMarkerStyle"; d.accessPolicy = .profileSafe; d.provider = "core"
         },
+        pref("icon.inputSourceCaseDisplay", "输入法大小写显示", "icon", .enumeration, "英文键盘布局的输入法中间图标如何显示字母大小写；固定字母时不监听 Caps Lock / Shift。") { d in
+            d.uiPath = "设置 › 应用图标 › 输入法大小写显示"
+            d.options = [opt("follow", "跟随大小写"), opt("uppercase", "固定显示 A"), opt("lowercase", "固定显示 a")]
+            d.storageKey = "inputSourceCaseDisplay"; d.accessPolicy = .profileSafe; d.provider = "core"
+        },
         pref("icon.localPluginDirectories", "本地图标插件目录", "icon", .orderedList, "用户显式启用的本地图标包目录（路径属敏感信息）。") { d in
-            d.uiPath = "设置 › 图标 › 插件"
+            d.uiPath = "设置 › 应用图标 › 插件"
             d.storageKey = "localIconPluginDirectories.v1"
             d.accessPolicy = SettingsAccessPolicy(uiAccessible: true, developmentProfile: false, transferable: false, externalRead: false, externalWrite: false, requiresConfirmation: false, containsSensitiveInfo: true, systemSideEffect: false)
             d.provider = "core"
@@ -1231,6 +1274,13 @@ enum SettingsSemanticCatalog {
             d.optionsProvider = "MemoryRingDisplayMode"
             d.storageKey = "memoryRingDisplayModeV1"; d.accessPolicy = .profileSafe; d.provider = "core"
         },
+        pref("hardware.memory.includePurgeable", "已用内存包含可清除内存", "hardware", .boolean, "与活动监视器一致时把可清除内存算进已用；关闭后从已用中减去可清除部分，读数会更低。") { d in
+            d.uiPath = "设置 › 监控 › 内存"
+            d.defaultValue = b(false)
+            d.storageKey = "includesPurgeableInMemoryUsed"
+            d.accessPolicy = .transferable
+            d.provider = "core"
+        },
         pref("hardware.ring.ssdDisplayMode", "SSD 环显示模式", "hardware", .enumeration, "SSD 环显示已用或剩余。") { d in
             d.uiPath = "设置 › 监控 › SSD 环"
             d.optionsProvider = "RingValueDisplayMode"
@@ -1279,19 +1329,19 @@ enum SettingsSemanticCatalog {
             d.uiPath = "设置 › 监控 › 指标颜色"; d.storageKey = "hardwareMonitorMetricColorsV1"; d.accessPolicy = describedNotWritable
         },
         pref("icon.bluetoothIconColor", "蓝牙图标颜色", "icon", .taggedUnion, "蓝牙图标的颜色（系统蓝/主色/自定义）。") { d in
-            d.uiPath = "设置 › 图标 › 蓝牙颜色"; d.storageKey = "bluetoothIconColor"; d.accessPolicy = describedNotWritable
+            d.uiPath = "设置 › 应用图标 › 蓝牙颜色"; d.storageKey = "bluetoothIconColor"; d.accessPolicy = describedNotWritable
         },
         pref("icon.bluetoothNetworkIconDevice", "蓝牙网络图标设备", "icon", .deviceReference, "用作网络图标的蓝牙设备地址（设备标识属敏感信息）。") { d in
-            d.uiPath = "设置 › 图标 › 蓝牙网络设备"; d.storageKey = "bluetoothNetworkIconDeviceAddress"; d.accessPolicy = sensitiveDescribed
+            d.uiPath = "设置 › 应用图标 › 蓝牙网络设备"; d.storageKey = "bluetoothNetworkIconDeviceAddress"; d.accessPolicy = sensitiveDescribed
         },
         pref("icon.hardwareDiskRingColor", "硬件磁盘环颜色", "icon", .color, "硬件磁盘环的自定义颜色。") { d in
-            d.uiPath = "设置 › 图标 › 磁盘环颜色"; d.storageKey = "hardwareDiskRingColorV1"; d.accessPolicy = describedNotWritable
+            d.uiPath = "设置 › 应用图标 › 磁盘环颜色"; d.storageKey = "hardwareDiskRingColorV1"; d.accessPolicy = describedNotWritable
         },
         pref("icon.hardwareRingConfiguration", "硬件外环配置", "icon", .object, "硬件外环的结构化配置（布局/主副指标/顶部内容/颜色/覆盖项）；含顶部标识与底部指示器共用的内存压力三档颜色（#398）；语义层另以嵌套 id 暴露常用字段。") { d in
-            d.uiPath = "设置 › 图标 › 硬件外环"; d.storageKey = "hardwareRingConfigurationV1"; d.accessPolicy = describedNotWritable
+            d.uiPath = "设置 › 应用图标 › 硬件外环"; d.storageKey = "hardwareRingConfigurationV1"; d.accessPolicy = describedNotWritable
         },
         pref("icon.slotBindings", "图标槽位绑定", "icon", .object, "图标各槽位的绑定配置（IconSlotBindingsV1 编码）。") { d in
-            d.uiPath = "设置 › 图标 › 槽位绑定"; d.accessPolicy = describedNotWritable
+            d.uiPath = "设置 › 应用图标 › 槽位绑定"; d.accessPolicy = describedNotWritable
         },
         pref("panel.levelSliderColor", "面板滑块颜色", "panel", .taggedUnion, "面板音量/亮度滑块的颜色（自动或自定义）。") { d in
             d.uiPath = "设置 › 状态面板 › 滑块颜色"; d.storageKey = "panelLevelSliderColor"; d.accessPolicy = describedNotWritable

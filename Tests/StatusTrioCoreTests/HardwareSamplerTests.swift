@@ -4,6 +4,62 @@ import XCTest
 final class HardwareSamplerTests: XCTestCase {
     private let date = Date(timeIntervalSince1970: 1_000)
 
+    private final class DiskReadCounts: @unchecked Sendable {
+        private let lock = NSLock()
+        private var counts: [String: Int] = [:]
+
+        func record(_ key: String) -> Int {
+            lock.lock()
+            defer { lock.unlock() }
+            counts[key, default: 0] += 1
+            return counts[key, default: 0]
+        }
+
+        subscript(key: String) -> Int {
+            lock.lock()
+            defer { lock.unlock() }
+            return counts[key, default: 0]
+        }
+    }
+
+    func testDiskDetailSharesCountersAndScansVolumesOnlyOnCapacityTicks() async throws {
+        let calls = DiskReadCounts()
+        let sampler = HardwareSampler(
+            diskCapacityProvider: { date in
+                let count = calls.record("capacity")
+                return .init(totalBytes: 1000, freeBytes: UInt64(500 - count),
+                             usedBytes: UInt64(500 + count), fileSystem: nil, sampledAt: date)
+            },
+            diskVolumesProvider: { _ = calls.record("volumes"); return [] },
+            diskTotalsProvider: {
+                let count = UInt64(calls.record("counters"))
+                return [1: .init(read: count * 200, written: count * 100)]
+            }
+        )
+        let t0 = date
+        let rates: Set<HardwareMetricID> = [.diskRead, .diskWrite]
+        let capacity: Set<HardwareMetricID> = [.diskUsedBytes, .diskFreeBytes]
+        _ = await sampler.read(ids: rates.union(capacity).union([.diskExternalTotalBytes]), at: t0, details: [.disk])
+        XCTAssertEqual(calls["capacity"], 1)
+        XCTAssertEqual(calls["volumes"], 1, "external instance and detail share the same inventory")
+        XCTAssertEqual(calls["counters"], 1, "aggregate and per-volume rates share the raw counters")
+
+        let live = await sampler.read(ids: rates, at: t0.addingTimeInterval(2), details: [.disk])
+        let previous = try XCTUnwrap(live.diskDetail)
+        XCTAssertEqual(previous.readBytesPerSecond, 100)
+        XCTAssertEqual(previous.capacity?.freeBytes, 499)
+        XCTAssertEqual(calls["counters"], 2)
+        XCTAssertEqual(calls["volumes"], 1)
+
+        let updated = await sampler.read(ids: capacity, at: t0.addingTimeInterval(15), details: [.disk])
+        XCTAssertEqual(updated.diskDetail?.capacity?.freeBytes, 498)
+        XCTAssertEqual(updated.diskDetail?.readBytesPerSecond, previous.readBytesPerSecond)
+        XCTAssertEqual(updated.diskDetail?.sampledAt, previous.sampledAt)
+        XCTAssertEqual(calls["capacity"], 2)
+        XCTAssertEqual(calls["volumes"], 2)
+        XCTAssertEqual(calls["counters"], 2, "capacity-only ticks don't advance the rate baseline")
+    }
+
     func testMissingReadingsProduceExplicitStatesForEveryRequestedID() {
         let ids: Set<HardwareMetricID> = [.cpuUsage, .gpuUsage, .cpuTemperature, .gpuTemperature, .fanRPM(index: 0)]
         let first = HardwareSampler.map(ids: ids, cpu: nil, gpu: nil, sensors: nil, isFirstCPURead: true, at: date)
@@ -197,6 +253,24 @@ final class HardwareSamplerTests: XCTestCase {
         XCTAssertEqual(snapshot[.cpuFrequency].value, 3.5)
     }
 
+    func testCPUFrequencyMetricUsesCoreWeightedOverallValue() {
+        let cpu = CPUReading(usage: 10, perCoreUsage: [], sampledAt: date)
+        let frequency = CPUFrequencyReading(efficiencyGHz: 2.0,
+                                            performanceGHz: 4.0,
+                                            superGHz: nil,
+                                            overallGHz: 3.2,
+                                            sampledAt: date)
+        let snapshot = HardwareSampler.collect(
+            ids: [.cpuFrequency], isFirstCPURead: false, at: date,
+            cpuProvider: { _ in cpu },
+            frequencyProvider: { _ in frequency },
+            includeCPUFrequency: true,
+            gpuProvider: { _ in nil },
+            memoryProvider: { _ in nil },
+            sensorProvider: { _, _, _, _, _ in self.sensors() })
+        XCTAssertEqual(snapshot[.cpuFrequency].value, 3.2)
+    }
+
     func testMemoryOnlyDoesNotTouchCPUOrSMC() {
         let snapshot = HardwareSampler.collect(ids: [.memoryUsage], isFirstCPURead: true, at: date,
                                                cpuProvider: { _ in XCTFail("memory must not read CPU"); return nil },
@@ -299,6 +373,55 @@ final class HardwareSamplerTests: XCTestCase {
         XCTAssertEqual(snapshot[.cpuTemperature].source, .smc)
         XCTAssertEqual(snapshot[.gpuTemperature].source, .smc)
         XCTAssertEqual(snapshot[.gpuTemperature].sensorLabel, "GPU area")
+    }
+
+    func testFixedVMMemoryBasisMatchesUsageBytesAndDetail() {
+        let stats = MemoryReader.MemoryStatistics(
+            activeBytes: 0,
+            speculativeBytes: 20,
+            purgeableBytes: 200,
+            wiredBytes: 0,
+            compressedBytes: 0,
+            internalBytes: 300,
+            externalBytes: 50,
+            freeBytes: 100,
+            totalBytes: 1_000
+        )
+        for includePurgeable in [false, true] {
+            let expectedUsed: UInt64 = includePurgeable ? 870 : 670
+            let expectedPercent = Double(expectedUsed) / 10
+            let reading = MemoryReader.reading(
+                from: stats, at: date, includePurgeable: includePurgeable
+            )
+            let detail = MemoryReader.detail(
+                from: stats,
+                swapUsedBytes: 10,
+                swapTotalBytes: 20,
+                pressure: .normal,
+                includePurgeable: includePurgeable,
+                at: date
+            )
+            XCTAssertEqual(reading?.usedBytes, expectedUsed)
+            XCTAssertEqual(detail.usedBytes, expectedUsed)
+            XCTAssertEqual(reading?.percent ?? 0, expectedPercent, accuracy: 0.0001)
+            XCTAssertEqual(detail.percent, expectedPercent, accuracy: 0.0001)
+
+            let snapshot = HardwareSampler.map(
+                ids: [.memoryUsage, .memoryUsedBytes, .memoryFreeBytes],
+                cpu: nil,
+                gpu: nil,
+                memory: reading,
+                sensors: nil,
+                isFirstCPURead: false,
+                at: date
+            )
+            XCTAssertEqual(snapshot[.memoryUsage].value, detail.percent)
+            XCTAssertEqual(snapshot[.memoryUsedBytes].value, Double(detail.usedBytes))
+            XCTAssertEqual(
+                snapshot[.memoryFreeBytes].value,
+                Double(stats.totalBytes - detail.usedBytes)
+            )
+        }
     }
 
     private func sensors(cpu: Double? = nil, gpu: Double? = nil, battery: Double? = nil,

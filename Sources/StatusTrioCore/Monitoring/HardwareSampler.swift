@@ -17,6 +17,10 @@ final class HardwareSampler: @unchecked Sendable {
     private let networkReader = NetworkThroughputReader()
     private let diskReader = DiskThroughputReader()
     private let diskVolumeReader = DiskVolumeThroughputReader()
+    private var diskDetail = DiskDetailReading(sampledAt: .distantPast)
+    private let diskCapacityProvider: (Date) -> DiskCapacityReading?
+    private let diskVolumesProvider: () -> [DiskVolumeReading]
+    private let diskTotalsProvider: DiskThroughputReader.TotalsProvider
     private let cpuFrequencyReader = CPUFrequencyReader()
     private var hasAttemptedCPURead = false
 
@@ -27,7 +31,13 @@ final class HardwareSampler: @unchecked Sendable {
     private var loggedHIDMetrics: Set<TemperatureMetric> = []
 
     init(platform: SensorPlatform = .current(),
-         hidTransportFactory: @escaping () -> HIDTemperatureTransport = { LiveHIDTemperatureTransport() }) {
+         hidTransportFactory: @escaping () -> HIDTemperatureTransport = { LiveHIDTemperatureTransport() },
+         diskCapacityProvider: @escaping (Date) -> DiskCapacityReading? = { DiskCapacityReader.read(at: $0) },
+         diskVolumesProvider: @escaping () -> [DiskVolumeReading] = { DiskCapacityReader.readVolumes() },
+         diskTotalsProvider: @escaping DiskThroughputReader.TotalsProvider = { DiskThroughputReader.readDeviceTotals() }) {
+        self.diskCapacityProvider = diskCapacityProvider
+        self.diskVolumesProvider = diskVolumesProvider
+        self.diskTotalsProvider = diskTotalsProvider
         temperatureCoordinator = TemperatureFallbackCoordinator.production(platform: platform)
         self.hidTransportFactory = hidTransportFactory
     }
@@ -40,6 +50,7 @@ final class HardwareSampler: @unchecked Sendable {
                 self.sensorReader.resetCapabilities()
                 self.networkReader.resetSession()
                 self.diskReader.reset()
+                self.clearDiskDetail()
                 self.hasAttemptedCPURead = false
                 self.temperatureCoordinator.reset()
                 self.releaseHIDReader()
@@ -58,6 +69,24 @@ final class HardwareSampler: @unchecked Sendable {
     /// Drops the network session counters when the network detail page closes.
     func resetNetworkSession() {
         queue.async { self.networkReader.resetSession() }
+    }
+
+    func resetDiskDetail() {
+        queue.async { self.clearDiskDetail() }
+    }
+
+    func diskTopologyDidChange() {
+        queue.async {
+            // A replacement can mount at the same path. Drop the previous
+            // per-volume counters before that path is mapped to a new driver.
+            self.diskVolumeReader.reset()
+            self.diskDetail.volumeSpeeds.removeAll()
+        }
+    }
+
+    private func clearDiskDetail() {
+        diskDetail = DiskDetailReading(sampledAt: .distantPast)
+        diskVolumeReader.reset()
     }
 
     /// Mirrors which temperature metrics still have a consumer. Metrics that
@@ -108,7 +137,9 @@ final class HardwareSampler: @unchecked Sendable {
             case .gpu: return ids.contains(.gpuUsage)
             case .memory: return ids.contains(.memoryUsage)
             case .network: return true
-            case .disk: return ids.contains(.diskRead) || ids.contains(.diskWrite)
+            case .disk:
+                return !ids.isDisjoint(with: CollectionCollector.diskThroughput.hardwareMetrics)
+                    || !ids.isDisjoint(with: CollectionCollector.diskCapacity.hardwareMetrics)
             case .fan:
                 return ids.contains { id in
                     if case .fanRPM = id { return true }
@@ -122,7 +153,8 @@ final class HardwareSampler: @unchecked Sendable {
     /// plain metric samples still follow `ids`, so summary consumers are unaffected.
     func read(ids: Set<HardwareMetricID>, at date: Date,
               includeCPUFrequency: Bool = false,
-              details: Set<HardwareDetailKind> = []) async -> HardwareMetricsSnapshot {
+              details: Set<HardwareDetailKind> = [],
+              includePurgeableInMemory: Bool = false) async -> HardwareMetricsSnapshot {
         await withCheckedContinuation { continuation in
             queue.async {
                 let first = !self.hasAttemptedCPURead
@@ -136,9 +168,20 @@ final class HardwareSampler: @unchecked Sendable {
                 let wantsCPUDetail = detailKinds.contains(.cpu)
                 let wantsGPUDetail = detailKinds.contains(.gpu)
                 let memorySnapshot = detailKinds.contains(.memory) && ids.contains(.memoryUsage)
-                    ? self.memoryReader.readWithDetail(at: date) : nil
-                let diskCapacity = (ids.contains(.diskUsedBytes) || ids.contains(.diskFreeBytes))
-                    ? DiskCapacityReader.read(at: date) : nil
+                    ? self.memoryReader.readWithDetail(
+                        at: date, includePurgeable: includePurgeableInMemory
+                    ) : nil
+                let rootCapacityDue = ids.contains(.diskUsedBytes) || ids.contains(.diskFreeBytes)
+                let externalCapacityDue = ids.contains(.diskExternalTotalBytes) || ids.contains(.diskExternalFreeBytes)
+                let diskRatesDue = !ids.isDisjoint(with: CollectionCollector.diskThroughput.hardwareMetrics)
+                let wantsDiskDetail = detailKinds.contains(.disk)
+                let diskCapacity = rootCapacityDue ? self.diskCapacityProvider(date) : nil
+                let volumes = externalCapacityDue || (wantsDiskDetail && rootCapacityDue)
+                    ? self.diskVolumesProvider() : nil
+                // Both the aggregate and per-volume readers consume the same
+                // counters, but keep their respective delta baselines.
+                let diskTotals = diskRatesDue ? self.diskTotalsProvider() : nil
+                let diskRate = diskRatesDue ? self.diskReader.read(at: date, totals: diskTotals) : nil
                 let gpuDetail: GPUDetailReading? = wantsGPUDetail
                     ? self.gpuReader.readDetail(at: date) : nil
                 let gpuReading: GPUReading? = gpuDetail.flatMap { detail in
@@ -157,7 +200,9 @@ final class HardwareSampler: @unchecked Sendable {
                                             includeCPUDetail: wantsCPUDetail,
                                             gpuProvider: gpuProvider,
                                             memoryProvider: { sampleDate in
-                                                memorySnapshot?.reading ?? self.memoryReader.read(at: sampleDate)
+                                                memorySnapshot?.reading
+                                                    ?? self.memoryReader.read(at: sampleDate,
+                                                                              includePurgeable: includePurgeableInMemory)
                                             },
                                             pressureProvider: {
                                                 memorySnapshot?.detail.pressure ?? MemoryReader.pressureLevel()
@@ -170,7 +215,7 @@ final class HardwareSampler: @unchecked Sendable {
                                      includeFans: fans, at: date)
                 },
                                             networkProvider: { self.networkReader.read(at: $0) },
-                                            diskProvider: { self.diskReader.read(at: $0) },
+                                            diskProvider: { _ in diskRate },
                                             diskCapacity: diskCapacity)
                 if let gpuDetail {
                     snapshot.gpuDetail = gpuDetail
@@ -181,20 +226,30 @@ final class HardwareSampler: @unchecked Sendable {
                 if detailKinds.contains(.network) {
                     snapshot.networkDetail = self.networkReader.detailReading(from: nil, at: date)
                 }
-                if detailKinds.contains(.disk) {
-                    let capacity = DiskCapacityReader.read(at: date)
-                    let volumes = DiskCapacityReader.readVolumes()
-                    snapshot.diskDetail = DiskDetailReading(
-                        capacity: capacity,
-                        readBytesPerSecond: snapshot.samples[.diskRead]?.value,
-                        writeBytesPerSecond: snapshot.samples[.diskWrite]?.value,
-                        volumes: volumes,
-                        volumeSpeeds: self.diskVolumeReader.read(at: date, volumes: volumes),
-                        sampledAt: date)
+                if wantsDiskDetail {
+                    if rootCapacityDue { self.diskDetail.capacity = diskCapacity }
+                    if let volumes {
+                        self.diskDetail.volumes = volumes
+                        let paths = Set(volumes.map(\.mountPath))
+                        self.diskDetail.volumeSpeeds = self.diskDetail.volumeSpeeds.filter { paths.contains($0.key) }
+                    }
+                    if diskRatesDue {
+                        self.diskDetail.readBytesPerSecond = diskRate?.readBytesPerSecond
+                        self.diskDetail.writeBytesPerSecond = diskRate?.writeBytesPerSecond
+                        self.diskDetail.volumeSpeeds = self.diskVolumeReader.read(
+                            at: date, volumes: self.diskDetail.volumes, totals: diskTotals
+                        )
+                        self.diskDetail.sampledAt = date
+                    }
+                    // The capacity and rate components retain their own times;
+                    // a capacity-only tick cannot make an old rate look fresh.
+                    if self.diskDetail.sampledAt != .distantPast || volumes != nil {
+                        snapshot.diskDetail = self.diskDetail
+                    }
                 }
                 if ids.contains(.cpuUsage) { self.hasAttemptedCPURead = true }
-                if ids.contains(.diskExternalTotalBytes) || ids.contains(.diskExternalFreeBytes) {
-                    snapshot.diskVolumes = DiskCapacityReader.readVolumes()
+                if externalCapacityDue {
+                    snapshot.diskVolumes = volumes
                 }
                 continuation.resume(returning: snapshot)
             }
@@ -363,10 +418,13 @@ final class HardwareSampler: @unchecked Sendable {
                     value: value, unit: .percent, sampledAt: cpu?.sampledAt ?? date, source: .mach,
                     availability: value != nil ? .measured : (isFirstCPURead ? .collecting : .temporarilyUnavailable))
             case .cpuFrequency:
+                // One chip-wide number: the core-count-weighted average when the
+                // reader could compute it, otherwise the old P-first fallback.
                 let value = cpuFrequency.flatMap { reading in
-                    [reading.performanceGHz, reading.efficiencyGHz, reading.superGHz]
-                        .compactMap { $0 }
-                        .first
+                    reading.overallGHz
+                        ?? [reading.performanceGHz, reading.efficiencyGHz, reading.superGHz]
+                            .compactMap { $0 }
+                            .first
                 }
                 snapshot.samples[id] = HardwareMetricSample(
                     value: value, unit: .none, sampledAt: cpuFrequency?.sampledAt ?? date,

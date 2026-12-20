@@ -1759,6 +1759,27 @@
         "externalWrite" : false,
         "requiresConfirmation" : false,
         "systemSideEffect" : false,
+        "transferable" : true,
+        "uiAccessible" : true
+      },
+      "category" : "hardware",
+      "defaultValue" : false,
+      "description" : "与活动监视器一致时把可清除内存算进已用；关闭后从已用中减去可清除部分，读数会更低。",
+      "id" : "hardware.memory.includePurgeable",
+      "provider" : "core",
+      "storageKey" : "includesPurgeableInMemoryUsed",
+      "title" : "已用内存包含可清除内存",
+      "type" : "boolean",
+      "uiPath" : "设置 › 监控 › 内存"
+    },
+    {
+      "accessPolicy" : {
+        "containsSensitiveInfo" : false,
+        "developmentProfile" : true,
+        "externalRead" : true,
+        "externalWrite" : false,
+        "requiresConfirmation" : false,
+        "systemSideEffect" : false,
         "transferable" : false,
         "uiAccessible" : true
       },
@@ -3016,7 +3037,7 @@
       "storageKey" : "airPodsRingUsesDualRing",
       "title" : "AirPods 使用双环",
       "type" : "boolean",
-      "uiPath" : "设置 › 图标 › AirPods › 双环"
+      "uiPath" : "设置 › 应用图标 › AirPods › 双环"
     },
     {
       "accessPolicy" : {
@@ -3036,7 +3057,7 @@
       "storageKey" : "showsAirPodsTopSymbolInRing",
       "title" : "AirPods 顶部符号",
       "type" : "boolean",
-      "uiPath" : "设置 › 图标 › AirPods › 顶部符号"
+      "uiPath" : "设置 › 应用图标 › AirPods › 顶部符号"
     },
     {
       "accessPolicy" : {
@@ -3068,7 +3089,7 @@
       "storageKey" : "airPodsRingFallback",
       "title" : "AirPods 环回退来源",
       "type" : "enumeration",
-      "uiPath" : "设置 › 图标 › AirPods › 回退"
+      "uiPath" : "设置 › 应用图标 › AirPods › 回退"
     },
     {
       "accessPolicy" : {
@@ -3096,6 +3117,11 @@
           "value" : "dock"
         },
         {
+          "id" : "dockOnly",
+          "title" : "仅程序坞",
+          "value" : "dockOnly"
+        },
+        {
           "id" : "both",
           "title" : "两者",
           "value" : "both"
@@ -3105,7 +3131,7 @@
       "storageKey" : "appIconPlacement",
       "title" : "图标显示位置",
       "type" : "enumeration",
-      "uiPath" : "设置 › 图标 › 位置"
+      "uiPath" : "设置 › 程序坞 › 位置"
     },
     {
       "accessPolicy" : {
@@ -3124,7 +3150,7 @@
       "storageKey" : "bluetoothIconColor",
       "title" : "蓝牙图标颜色",
       "type" : "taggedUnion",
-      "uiPath" : "设置 › 图标 › 蓝牙颜色"
+      "uiPath" : "设置 › 应用图标 › 蓝牙颜色"
     },
     {
       "accessPolicy" : {
@@ -3143,7 +3169,7 @@
       "storageKey" : "bluetoothNetworkIconDeviceAddress",
       "title" : "蓝牙网络图标设备",
       "type" : "deviceReference",
-      "uiPath" : "设置 › 图标 › 蓝牙网络设备"
+      "uiPath" : "设置 › 应用图标 › 蓝牙网络设备"
     },
     {
       "accessPolicy" : {
@@ -3256,7 +3282,7 @@
       "storageKey" : "connectionCenterSource",
       "title" : "中间槽来源",
       "type" : "enumeration",
-      "uiPath" : "设置 › 图标 › 中间来源"
+      "uiPath" : "设置 › 应用图标 › 中间来源"
     },
     {
       "accessPolicy" : {
@@ -3288,7 +3314,7 @@
       "storageKey" : "cpuRingCenterContentV1",
       "title" : "CPU 环中心内容",
       "type" : "enumeration",
-      "uiPath" : "设置 › 图标 › 硬件环 › CPU 中心"
+      "uiPath" : "设置 › 应用图标 › 硬件环 › CPU 中心"
     },
     {
       "accessPolicy" : {
@@ -3325,7 +3351,7 @@
       "storageKey" : "dockIconBackgroundPreference",
       "title" : "Dock 图标背景",
       "type" : "enumeration",
-      "uiPath" : "设置 › 图标 › Dock 背景"
+      "uiPath" : "设置 › 程序坞 › Dock 背景"
     },
     {
       "accessPolicy" : {
@@ -3351,7 +3377,7 @@
       "storageKey" : "bottomIndicatorMetric",
       "title" : "底部指标的具体指标",
       "type" : "enumeration",
-      "uiPath" : "设置 › 图标 › 底部指标 › 指标"
+      "uiPath" : "设置 › 应用图标 › 底部指标 › 指标"
     },
     {
       "accessPolicy" : {
@@ -3398,7 +3424,7 @@
       "storageKey" : "bottomIndicatorSource",
       "title" : "底部指标来源",
       "type" : "enumeration",
-      "uiPath" : "设置 › 图标 › 底部指标"
+      "uiPath" : "设置 › 应用图标 › 底部指标"
     },
     {
       "accessPolicy" : {
@@ -3430,7 +3456,7 @@
       "storageKey" : "gpuRingCenterContentV1",
       "title" : "GPU 环中心内容",
       "type" : "enumeration",
-      "uiPath" : "设置 › 图标 › 硬件环 › GPU 中心"
+      "uiPath" : "设置 › 应用图标 › 硬件环 › GPU 中心"
     },
     {
       "accessPolicy" : {
@@ -3449,7 +3475,7 @@
       "storageKey" : "hardwareDiskRingColorV1",
       "title" : "硬件磁盘环颜色",
       "type" : "color",
-      "uiPath" : "设置 › 图标 › 磁盘环颜色"
+      "uiPath" : "设置 › 应用图标 › 磁盘环颜色"
     },
     {
       "accessPolicy" : {
@@ -3468,7 +3494,44 @@
       "storageKey" : "hardwareRingConfigurationV1",
       "title" : "硬件外环配置",
       "type" : "object",
-      "uiPath" : "设置 › 图标 › 硬件外环"
+      "uiPath" : "设置 › 应用图标 › 硬件外环"
+    },
+    {
+      "accessPolicy" : {
+        "containsSensitiveInfo" : false,
+        "developmentProfile" : true,
+        "externalRead" : true,
+        "externalWrite" : false,
+        "requiresConfirmation" : false,
+        "systemSideEffect" : false,
+        "transferable" : false,
+        "uiAccessible" : true
+      },
+      "category" : "icon",
+      "description" : "英文键盘布局的输入法中间图标如何显示字母大小写；固定字母时不监听 Caps Lock / Shift。",
+      "id" : "icon.inputSourceCaseDisplay",
+      "options" : [
+        {
+          "id" : "follow",
+          "title" : "跟随大小写",
+          "value" : "follow"
+        },
+        {
+          "id" : "uppercase",
+          "title" : "固定显示 A",
+          "value" : "uppercase"
+        },
+        {
+          "id" : "lowercase",
+          "title" : "固定显示 a",
+          "value" : "lowercase"
+        }
+      ],
+      "provider" : "core",
+      "storageKey" : "inputSourceCaseDisplay",
+      "title" : "输入法大小写显示",
+      "type" : "enumeration",
+      "uiPath" : "设置 › 应用图标 › 输入法大小写显示"
     },
     {
       "accessPolicy" : {
@@ -3505,7 +3568,7 @@
       "storageKey" : "inputSourceMarkerStyle",
       "title" : "输入源标记样式",
       "type" : "enumeration",
-      "uiPath" : "设置 › 图标 › 输入源标记"
+      "uiPath" : "设置 › 应用图标 › 输入源标记"
     },
     {
       "accessPolicy" : {
@@ -3525,7 +3588,64 @@
       "storageKey" : "localIconPluginDirectories.v1",
       "title" : "本地图标插件目录",
       "type" : "orderedList",
-      "uiPath" : "设置 › 图标 › 插件"
+      "uiPath" : "设置 › 应用图标 › 插件"
+    },
+    {
+      "accessPolicy" : {
+        "containsSensitiveInfo" : false,
+        "developmentProfile" : true,
+        "externalRead" : true,
+        "externalWrite" : false,
+        "requiresConfirmation" : false,
+        "systemSideEffect" : false,
+        "transferable" : true,
+        "uiAccessible" : true
+      },
+      "category" : "icon",
+      "defaultValue" : false,
+      "description" : "设置新实例的初始归属。已有实例仅在用户确认批量调整后改变。",
+      "id" : "icon.menuBarGroups.autoJoin",
+      "performanceImpact" : {
+        "activation" : "none",
+        "resources" : [
+
+        ]
+      },
+      "provider" : "core",
+      "storageKey" : "menuBarGroups.v1",
+      "title" : "新实例自动加入默认分组",
+      "type" : "boolean",
+      "uiPath" : "设置 › 菜单栏分组 › 新实例自动加入默认分组"
+    },
+    {
+      "accessPolicy" : {
+        "containsSensitiveInfo" : false,
+        "developmentProfile" : false,
+        "externalRead" : false,
+        "externalWrite" : false,
+        "requiresConfirmation" : false,
+        "systemSideEffect" : false,
+        "transferable" : true,
+        "uiAccessible" : true
+      },
+      "category" : "icon",
+      "description" : "菜单栏实例和图标实例可独立显示或加入一个分组，组内间隙可调。主图标始终属于默认分组。",
+      "id" : "icon.menuBarGroups.membership",
+      "keywords" : [
+        "间隙",
+        "独立显示",
+        "默认分组"
+      ],
+      "performanceImpact" : {
+        "activation" : "none",
+        "resources" : [
+
+        ]
+      },
+      "storageKey" : "menuBarGroups.v1",
+      "title" : "所属分组",
+      "type" : "map",
+      "uiPath" : "设置 › 菜单栏实例或图标实例 › 所属分组"
     },
     {
       "accessPolicy" : {
@@ -3545,7 +3665,7 @@
       "storageKey" : "showsWiFiIconForEthernet",
       "title" : "以太网用 Wi-Fi 图标",
       "type" : "boolean",
-      "uiPath" : "设置 › 图标 › 网络 › 以太网图标"
+      "uiPath" : "设置 › 应用图标 › 网络 › 以太网图标"
     },
     {
       "accessPolicy" : {
@@ -3565,7 +3685,7 @@
       "storageKey" : "showsWiFiIconForHotspot",
       "title" : "热点用 Wi-Fi 图标",
       "type" : "boolean",
-      "uiPath" : "设置 › 图标 › 网络 › 热点图标"
+      "uiPath" : "设置 › 应用图标 › 网络 › 热点图标"
     },
     {
       "accessPolicy" : {
@@ -3585,7 +3705,7 @@
       "storageKey" : "showsWiFiIconForInternetSharing",
       "title" : "共享用 Wi-Fi 图标",
       "type" : "boolean",
-      "uiPath" : "设置 › 图标 › 网络 › 共享图标"
+      "uiPath" : "设置 › 应用图标 › 网络 › 共享图标"
     },
     {
       "accessPolicy" : {
@@ -3605,7 +3725,7 @@
       "storageKey" : "showsWiFiIconForTemporaryConnection",
       "title" : "临时连接用 Wi-Fi 图标",
       "type" : "boolean",
-      "uiPath" : "设置 › 图标 › 网络 › 临时连接图标"
+      "uiPath" : "设置 › 应用图标 › 网络 › 临时连接图标"
     },
     {
       "accessPolicy" : {
@@ -3642,7 +3762,7 @@
       "provider" : "core",
       "title" : "硬件外环布局",
       "type" : "enumeration",
-      "uiPath" : "设置 › 图标 › 硬件外环 › 布局"
+      "uiPath" : "设置 › 应用图标 › 硬件外环 › 布局"
     },
     {
       "accessPolicy" : {
@@ -3661,7 +3781,7 @@
       "storageKey" : "hardwareRingConfigurationV1",
       "title" : "内存压力颜色",
       "type" : "map",
-      "uiPath" : "设置 › 图标 › 硬件外环 › 内存压力颜色"
+      "uiPath" : "设置 › 应用图标 › 硬件外环 › 内存压力颜色"
     },
     {
       "accessPolicy" : {
@@ -3699,7 +3819,7 @@
       "provider" : "core",
       "title" : "硬件外环主要指标",
       "type" : "enumeration",
-      "uiPath" : "设置 › 图标 › 硬件外环 › 主要指标"
+      "uiPath" : "设置 › 应用图标 › 硬件外环 › 主要指标"
     },
     {
       "accessPolicy" : {
@@ -3749,7 +3869,7 @@
       "storageKey" : "enabledHardwareRingSlotsV1",
       "title" : "启用的硬件圆环",
       "type" : "set",
-      "uiPath" : "设置 › 图标 › 硬件外环 › 圆环"
+      "uiPath" : "设置 › 应用图标 › 硬件外环 › 圆环"
     },
     {
       "accessPolicy" : {
@@ -3784,7 +3904,7 @@
       "provider" : "core",
       "title" : "硬件外环次要指标",
       "type" : "enumeration",
-      "uiPath" : "设置 › 图标 › 硬件外环 › 次要指标"
+      "uiPath" : "设置 › 应用图标 › 硬件外环 › 次要指标"
     },
     {
       "accessPolicy" : {
@@ -3804,7 +3924,7 @@
       "storageKey" : "hardwareRingSplitGapProgress",
       "title" : "硬件环断口进度",
       "type" : "boolean",
-      "uiPath" : "设置 › 图标 › 硬件外环 › 断口进度"
+      "uiPath" : "设置 › 应用图标 › 硬件外环 › 断口进度"
     },
     {
       "accessPolicy" : {
@@ -3857,7 +3977,7 @@
       "storageKey" : "hardwareRingConfigurationV1",
       "title" : "硬件外环顶部标识",
       "type" : "enumeration",
-      "uiPath" : "设置 › 图标 › 硬件外环 › 顶部标识"
+      "uiPath" : "设置 › 应用图标 › 硬件外环 › 顶部标识"
     },
     {
       "accessPolicy" : {
@@ -3894,7 +4014,7 @@
       "storageKey" : "outerRingContent",
       "title" : "外环来源",
       "type" : "enumeration",
-      "uiPath" : "设置 › 图标 › 外环来源"
+      "uiPath" : "设置 › 应用图标 › 外环来源"
     },
     {
       "accessPolicy" : {
@@ -3914,7 +4034,44 @@
       "storageKey" : "monochromeChargingRing",
       "title" : "单色充电环",
       "type" : "boolean",
-      "uiPath" : "设置 › 图标 › 充电环单色"
+      "uiPath" : "设置 › 应用图标 › 充电环单色"
+    },
+    {
+      "accessPolicy" : {
+        "containsSensitiveInfo" : false,
+        "developmentProfile" : true,
+        "externalRead" : true,
+        "externalWrite" : false,
+        "requiresConfirmation" : false,
+        "systemSideEffect" : false,
+        "transferable" : false,
+        "uiAccessible" : true
+      },
+      "category" : "icon",
+      "description" : "外环轮廓：圆形或连续圆角的方形；菜单栏与程序坞共用。",
+      "id" : "icon.ringShape",
+      "options" : [
+        {
+          "id" : "circle",
+          "title" : "圆形",
+          "value" : "circle"
+        },
+        {
+          "id" : "roundedSquare",
+          "title" : "圆角方形",
+          "value" : "roundedSquare"
+        },
+        {
+          "id" : "square",
+          "title" : "直角方形",
+          "value" : "square"
+        }
+      ],
+      "provider" : "core",
+      "storageKey" : "ringShape",
+      "title" : "圆环形状",
+      "type" : "enumeration",
+      "uiPath" : "设置 › 应用图标 › 形状"
     },
     {
       "accessPolicy" : {
@@ -3951,7 +4108,7 @@
       "storageKey" : "ringStrokeStyle",
       "title" : "圆环描边粗细",
       "type" : "enumeration",
-      "uiPath" : "设置 › 图标 › 描边"
+      "uiPath" : "设置 › 应用图标 › 描边"
     },
     {
       "accessPolicy" : {
@@ -3969,7 +4126,7 @@
       "id" : "icon.slotBindings",
       "title" : "图标槽位绑定",
       "type" : "object",
-      "uiPath" : "设置 › 图标 › 槽位绑定"
+      "uiPath" : "设置 › 应用图标 › 槽位绑定"
     },
     {
       "accessPolicy" : {
@@ -4397,7 +4554,7 @@
       },
       "category" : "panel",
       "defaultValue" : true,
-      "description" : "鼠标滚轮在音量、亮度与输入滑杆上滚动时调整数值；关闭后改为滚动面板，避免误改。",
+      "description" : "开启后，鼠标滚轮在音量、亮度或音频输入滑杆上滚动即可调节数值；关闭后，滚轮在这些位置只滚动面板，不再调数值，避免误改。",
       "id" : "panel.behavior.scrollWheelAdjustsSliders",
       "provider" : "core",
       "storageKey" : "popupPanelScrollWheelAdjustsSliders",
@@ -4523,6 +4680,48 @@
       "title" : "面板模块顺序",
       "type" : "orderedList",
       "uiPath" : "设置 › 状态面板 › 模块顺序"
+    },
+    {
+      "accessPolicy" : {
+        "containsSensitiveInfo" : false,
+        "developmentProfile" : true,
+        "externalRead" : true,
+        "externalWrite" : false,
+        "requiresConfirmation" : false,
+        "systemSideEffect" : false,
+        "transferable" : true,
+        "uiAccessible" : true
+      },
+      "category" : "battery",
+      "defaultValue" : false,
+      "description" : "「自动」外观下，点击深色模式开关为临时切换：只改变当前深浅色，不关闭「自动」，之后仍由系统的自动计划切换。关闭此项后，点击会把外观固定为浅色或深色。",
+      "id" : "quickActions.appearanceKeepsAutomatic",
+      "provider" : "core",
+      "storageKey" : "appearanceToggleKeepsAutomatic",
+      "title" : "切换深色模式时保留「自动」外观",
+      "type" : "boolean",
+      "uiPath" : "设置 › 快捷操作 › 面板"
+    },
+    {
+      "accessPolicy" : {
+        "containsSensitiveInfo" : false,
+        "developmentProfile" : true,
+        "externalRead" : true,
+        "externalWrite" : false,
+        "requiresConfirmation" : false,
+        "systemSideEffect" : false,
+        "transferable" : true,
+        "uiAccessible" : true
+      },
+      "category" : "battery",
+      "defaultValue" : false,
+      "description" : "开启后，清洁键盘期间会忽略触控板与鼠标的点击、拖动和滚动，避免擦拭时误触；按住 Esc 3 秒仍可退出清洁。CGEvent 无法区分触控板与鼠标，因此两者会一起被屏蔽。",
+      "id" : "quickActions.cleanKeyboardBlocksPointer",
+      "provider" : "core",
+      "storageKey" : "cleanKeyboardBlocksPointer",
+      "title" : "清理键盘时同时屏蔽触控板",
+      "type" : "boolean",
+      "uiPath" : "设置 › 快捷操作 › 键盘清洁"
     },
     {
       "accessPolicy" : {

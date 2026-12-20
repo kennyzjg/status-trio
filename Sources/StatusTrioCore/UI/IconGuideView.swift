@@ -528,6 +528,7 @@ struct IconGuideView: View {
                     batteryOptions: demoBatteryOptions,
                     connectionOptions: settings.connectionIconOptions,
                     volumeOptions: settings.volumeIconOptions,
+                    iconShape: settings.ringShape,
                     isDarkBackground: true,
                     highlightedPart: selectedPart,
                     highlightOpacity: highlightOpacity
@@ -543,6 +544,7 @@ struct IconGuideView: View {
                     batteryOptions: demoBatteryOptions,
                     connectionOptions: settings.connectionIconOptions,
                     volumeOptions: settings.volumeIconOptions,
+                    iconShape: settings.ringShape,
                     backgroundStyle: resolvedDockBackgroundStyle,
                     isDarkBackground: true,
                     statusIconSize: 56,

@@ -243,7 +243,7 @@ final class HardwareMonitorPanelDemandTests: XCTestCase {
             fixture.store.stop()
         }
 
-        panel.setInstanceDetailOnly(true)
+        panel.setInstancePanelMode(.detailOnly)
         panel.showHardwareDetail(.memory, fromMenuBarInstance: true)
         XCTAssertEqual(panel.route, .hardwareDetail(.memory))
         XCTAssertEqual(fixture.store.hardwareMetrics.demands[.panel],
@@ -323,6 +323,27 @@ final class HardwareMonitorPanelDemandTests: XCTestCase {
         let service = fixture.store.hardwareMetrics
         XCTAssertTrue(service.demands.isEmpty)
         XCTAssertFalse(service.isRunning)
+    }
+
+    func testPressureRamRingDemandsPressureReading() {
+        let fixture = makeFixture()
+        let panel = startVisible(fixture)
+        defer {
+            panel.stop()
+            fixture.store.setPopoverVisible(false)
+            fixture.store.stop()
+        }
+        let service = fixture.store.hardwareMetrics
+        XCTAssertEqual(service.demands[.panel],
+                       HardwareMetricsService.hardwareSummaryMetricIDs)
+
+        // Pressure mode is the only RAM ring mode whose centre/top values need
+        // the discrete pressure reading, so switching mode must re-register.
+        fixture.settings.memoryRingDisplayMode = .pressure
+        RunLoop.main.run(until: Date().addingTimeInterval(0.05))
+        var expected = HardwareMetricsService.hardwareSummaryMetricIDs
+        expected.insert(.memoryPressure)
+        XCTAssertEqual(service.demands[.panel], expected)
     }
 
     func testBackgroundDemandRecomputesWhenSettingsChangeWhilePanelClosed() {

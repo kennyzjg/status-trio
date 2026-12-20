@@ -23,7 +23,10 @@ struct PopoverSectionView: View {
     }
 
     private var openAnimationGroup: some View {
-        SettingsGroup(localization.string(.settingsPanelOpenAnimationTitle)) {
+        SettingsGroup(
+            localization.string(.settingsPanelOpenAnimationTitle),
+            revealID: "popover.group.openAnimation"
+        ) {
             SettingsMenuRow(
                 symbol: "sparkles",
                 tint: .purple,
@@ -52,7 +55,8 @@ struct PopoverSectionView: View {
     private var scrollDirectionGroup: some View {
         SettingsGroup(
             localization.string(.settingsPopupVolumeScrollGroup),
-            footnote: localization.string(.settingsPopupVolumeScrollDirectionDescription)
+            footnote: localization.string(.settingsPopupVolumeScrollDirectionDescription),
+            revealID: "popover.group.scroll"
         ) {
             SettingsToggleRow(
                 symbol: "computermouse",
@@ -100,7 +104,10 @@ struct PopoverSectionView: View {
     }
 
     private var openBehaviorGroup: some View {
-        SettingsGroup(localization.string(.settingsPanelOpenBehaviorTitle)) {
+        SettingsGroup(
+            localization.string(.settingsPanelOpenBehaviorTitle),
+            revealID: "popover.group.openBehavior"
+        ) {
             SettingsToggleRow(
                 symbol: "cursorarrow.motionlines",
                 tint: .purple,
@@ -143,7 +150,8 @@ struct PopoverSectionView: View {
             localization.string(.settingsPanelBackgroundTitle),
             footnote: PanelBackgroundStyle.isLiquidGlassAvailable
                 ? nil
-                : localization.string(.settingsPanelBackgroundStyleLiquidGlassUnavailable)
+                : localization.string(.settingsPanelBackgroundStyleLiquidGlassUnavailable),
+            revealID: "popover.group.background"
         ) {
             SettingsPictureRow(
                 "square.on.square",
@@ -214,7 +222,10 @@ struct PopoverSectionView: View {
     /// How the panel's level sliders are drawn. This is secondary to the
     /// background and the displayed items, so it sits below them.
     private var levelSliderGroup: some View {
-        SettingsGroup(localization.string(.settingsPanelLevelSliderGroup)) {
+        SettingsGroup(
+            localization.string(.settingsPanelLevelSliderGroup),
+            revealID: "popover.group.levelSlider"
+        ) {
             SettingsRow(
                 "slider.horizontal.3",
                 tint: .teal,
@@ -238,10 +249,10 @@ struct PopoverSectionView: View {
     }
 
     private var popupOrderGroup: some View {
-        SettingsGroup(
-            localization.string(.settingsPopupOrder),
+        SettingsGroup(localization.string(.settingsPopupOrder),
             titleHint: localization.string(.settingsReorderHint),
-            footnote: localization.string(.settingsPopupOrderDescription)
+            footnote: localization.string(.settingsPopupOrderDescription),
+            revealID: "popover.group.order"
         ) {
             SettingsCustomRow {
                 List {
