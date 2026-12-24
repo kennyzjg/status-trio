@@ -2,7 +2,7 @@ import SwiftUI
 
 /// Settings → 菜单栏分组 (issue #454).
 ///
-/// Same two-column skeleton as Menu Bar Layout and App Icon: the left column is
+/// Same two-column skeleton as Menu Bar Text Layout and App Icon: the left column is
 /// the instance list, the right column is what the page is about. Only here the
 /// right column holds groups instead of one editor, and the instance list is a
 /// drag source: dragging a row onto a group merges it into that group.
@@ -693,11 +693,17 @@ struct MenuBarGroupInstanceRow<Actions: View>: View {
     var wrapsName = false
     @ViewBuilder let actions: () -> Actions
 
+    private var kindLabel: String? {
+        guard let key = MenuBarGroupUI.kindChipKey(for: instance) else { return nil }
+        return localization.string(key)
+    }
+
     var body: some View {
         if let instance, !instance.content.isRing {
             MenuBarInstanceRowContent(
                 instance: instance, store: store, localization: localization,
                 isEnabled: enabledBinding(instance), nameLineLimit: wrapsName ? nil : 2,
+                kindLabel: kindLabel,
                 actions: actions
             )
         } else {
@@ -705,6 +711,7 @@ struct MenuBarGroupInstanceRow<Actions: View>: View {
                 row: instance.map { .instance($0) } ?? .main,
                 store: store, localization: localization,
                 isEnabled: instance.map { enabledBinding($0) }, nameLineLimit: wrapsName ? nil : 1,
+                kindLabel: kindLabel, showsDockBadge: false,
                 actions: actions
             )
         }

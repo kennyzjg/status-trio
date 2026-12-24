@@ -160,6 +160,27 @@ final class SettingsSearchIndexTests: XCTestCase {
         XCTAssertTrue(results("WIFI", en).contains(.page(.network)))
     }
 
+    func testRenamedDockAndMenuBarPageIsSearchable() throws {
+        let zh = try makeLocalization(["zh-Hans"])
+        let en = try makeLocalization(["en"])
+        XCTAssertTrue(results("显示位置与程序坞", zh).contains(.page(.dock)))
+        XCTAssertTrue(results("菜单栏", zh).contains(.page(.dock)))
+        XCTAssertTrue(results("Display Position & Dock", en).contains(.page(.dock)))
+        XCTAssertTrue(results("menubar", en).contains(.page(.dock)))
+    }
+
+    func testRenamedMenuBarTextLayoutPageIsSearchable() throws {
+        let zh = try makeLocalization(["zh-Hans"])
+        let en = try makeLocalization(["en"])
+        XCTAssertEqual(zh.string(.settingsTabMenuBarInstances), "菜单栏文字布局")
+        XCTAssertEqual(en.string(.settingsTabMenuBarInstances), "Menu Bar Text Layout")
+        XCTAssertTrue(results("菜单栏文字布局", zh).contains(.page(.menuBarInstances)))
+        XCTAssertTrue(results("菜单栏文字", zh).contains(.page(.menuBarInstances)))
+        XCTAssertTrue(results("文字布局", zh).contains(.page(.menuBarInstances)))
+        XCTAssertTrue(results("Menu Bar Text Layout", en).contains(.page(.menuBarInstances)))
+        XCTAssertTrue(results("text layout", en).contains(.page(.menuBarInstances)))
+    }
+
     // MARK: - Normalization
 
     func testNormalizationIgnoresCaseAndDiacritics() {
