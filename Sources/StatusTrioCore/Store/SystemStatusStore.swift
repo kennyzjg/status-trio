@@ -453,6 +453,9 @@ final class SystemStatusStore: ObservableObject {
         self.mobileBattery = mobileBattery
         self.appleDeviceDiscovery = appleDeviceDiscovery
         self.bluetoothListeningModes = bluetoothListeningModes
+        bluetoothListeningModes.setConnectionObservationProvider { [weak bluetoothDevices] in
+            bluetoothDevices?.connectionObservationSnapshot
+        }
         self.lowPowerMode = lowPowerMode
         self.highPowerMode = highPowerMode
         self.sleepControl = sleepControl
@@ -971,6 +974,22 @@ final class SystemStatusStore: ObservableObject {
         isBluetoothAuthorizationRequestPending = true
         bluetoothDevices.prepareForPresentation()
         reconcileBluetoothDemand()
+    }
+
+    func refreshPermissionStatuses(completion: (@MainActor () -> Void)? = nil) {
+        guard !hasStopped else {
+            completion?()
+            return
+        }
+        bluetoothDevices.refreshAuthorizationStatus()
+        reconcileBluetoothDemand()
+        completion?()
+    }
+
+    /// Cached Wi-Fi name access last reported by Core Location. Reading this never
+    /// asks locationd and never waits on a Wi-Fi scan.
+    var wifiNameAccess: WiFiNameAccess {
+        wifiMonitor.nameAccess
     }
 
     /// The route where a refused Bluetooth grant is restored. This is not the

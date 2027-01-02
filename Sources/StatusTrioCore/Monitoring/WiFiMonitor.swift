@@ -591,6 +591,8 @@ final class WiFiMonitor: NSObject, WiFiMonitoring, WiFiEventReceiving {
         return result
     }
 
+    var nameAccess: WiFiNameAccess { nameAuthorizer.access }
+
     func setDetailsVisible(_ visible: Bool) {
         guard lifecycle != .stopped else { return }
         let changed = detailsVisible != visible
